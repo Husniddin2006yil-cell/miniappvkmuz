@@ -1,3 +1,5 @@
+import { handleMusicApi, handleMusicUpdate } from "./music.js";
+
 const PLANS = {
   pro: { name: "PRO", stars: 99 },
   premium: { name: "PREMIUM", stars: 299 },
@@ -380,7 +382,7 @@ async function handleAdmin(request, env, url) {
     const result = await telegramApi(env, "setWebhook", {
       url: webhookUrl,
       secret_token: await deriveWebhookSecret(env.BOT_TOKEN),
-      allowed_updates: ["message", "pre_checkout_query"],
+      allowed_updates: ["message", "pre_checkout_query", "callback_query"],
       drop_pending_updates: false,
     });
     return Response.json({ ok: Boolean(result), webhook_url: webhookUrl, previous_url: previous.url || "", previous_pending_updates: previous.pending_update_count || 0 });
@@ -415,6 +417,10 @@ export default {
       }
       if (url.pathname === "/setup" && request.method === "GET") return setupPage();
       if (url.pathname.startsWith("/_admin/")) return await handleAdmin(request, env, url);
+      if (url.pathname.startsWith("/api/music/")) {
+        const musicResponse = await handleMusicApi(request, env, url);
+        if (musicResponse) return musicResponse;
+      }
       if (url.pathname === "/terms" && request.method === "GET") return textResponse(TERMS_TEXT);
       if (url.pathname === "/api/create-invoice" && request.method === "POST") {
         if (!env.BOT_TOKEN || !env.DB) return jsonResponse(request, { error: "Платёжный сервис ещё не настроен." }, 503);
@@ -456,7 +462,11 @@ export default {
         }
         if (update.pre_checkout_query) await answerPreCheckout(env, update.pre_checkout_query);
         else if (update.message?.successful_payment) await recordSuccessfulPayment(env, update.message, updateId);
-        else if (update.message) await handleMessage(env, update.message);
+        else if (update.callback_query && await handleMusicUpdate(env, update)) { /* handled by music flow */ }
+        else if (update.message) {
+          const handled = await handleMusicUpdate(env, update);
+          if (!handled) await handleMessage(env, update.message);
+        }
         if (Number.isSafeInteger(updateId)) {
           await env.DB.prepare("INSERT OR IGNORE INTO webhook_updates (update_id, processed_at) VALUES (?, ?)")
             .bind(updateId, Math.floor(Date.now() / 1000)).run();

@@ -1,292 +1,100 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
-
 <head>
-    <meta charset="UTF-8">
-
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
-    >
-
-    <title>VKMuzPremium</title>
-
-    <!-- Telegram Mini App -->
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
-
-    <!-- Дизайн -->
-    <link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#090b0a">
+  <meta name="description" content="MINIAPPVKMUZ — поиск и прослушивание музыки в Telegram.">
+  <title>MINIAPPVKMUZ — Музыка</title>
+  <link rel="preconnect" href="https://telegram.org">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
-
 <body>
-
-<div class="app">
-
-    <!-- Верхняя панель -->
+  <main class="app-shell">
     <header class="topbar">
-
-        <div>
-            <div class="brand">VKMUSICX</div>
-            <div class="subtitle">МУЗЫКАЛЬНАЯ ЛАБОРАТОРИЯ</div>
-        </div>
-
-        <button class="profile-btn" id="profileBtn">
-            ●
-        </button>
-
+      <a class="brand" href="#home" aria-label="Главная MINIAPPVKMUZ"><span class="brand-mark">m</span><span>MINIAPP<span class="brand-accent">VKMUZ</span></span></a>
+      <button class="avatar-btn" id="profileShortcut" aria-label="Профиль">♫</button>
     </header>
 
-
-    <!-- Главный экран -->
-    <section class="hero">
-
-        <div class="hero-badge">
-            ✦ НОВОЕ ПОКОЛЕНИЕ ЗВУКА
-        </div>
-
-        <h1>
-            ТВОЯ МУЗЫКА.<br>
-            <span>ТВОЁ ЗВУЧАНИЕ.</span>
-        </h1>
-
-        <p>
-            Обрабатывай музыку в новом качестве
-            прямо внутри Telegram.
-        </p>
-
-        <button class="primary-btn" id="startBtn">
-            <span>Открыть музыкальную лабораторию</span>
-            <span>→</span>
-        </button>
-
+    <section class="view active" id="view-home" data-view="home">
+      <div class="welcome"><span class="eyebrow">ВАШЕ МУЗЫКАЛЬНОЕ ПРОСТРАНСТВО</span><h1>Найдите<br><span>свой звук.</span></h1><p>Любимая музыка — в одном месте.</p></div>
+      <button class="search-hero" data-go="search"><span>⌕</span><span>Песня, исполнитель или альбом</span><kbd>⌘ K</kbd></button>
+      <section class="section-block"><div class="section-heading"><div><span class="eyebrow">НОВИНКИ</span><h2>Недавно добавленные</h2></div><button class="text-button" data-go="library">Все</button></div><div class="track-list" id="newTracks"><div class="empty-state">Загрузка каталога…</div></div></section>
+      <section class="section-block"><div class="section-heading"><div><span class="eyebrow">ЧАРТ</span><h2>Популярное</h2></div><button class="text-button" data-go="library">Ещё</button></div><div class="track-list" id="popularTracks"><div class="empty-state">Загрузка…</div></div></section>
+      <section class="section-block"><div class="section-heading"><div><span class="eyebrow">ДЛЯ ВАС</span><h2>Рекомендации</h2></div></div><div class="track-list" id="recommendedTracks"><div class="empty-state">Загрузка…</div></div></section>
+      <section class="section-block"><div class="section-heading"><div><span class="eyebrow">ВАША ИСТОРИЯ</span><h2>Недавно прослушано</h2></div></div><div class="track-list" id="lastTracks"><div class="empty-state">История прослушивания пока пуста.</div></div></section>
+      <section class="section-block upload-callout"><div class="upload-icon">＋</div><div><h3>Нет в каталоге?</h3><p>Отправьте боту музыку, права на распространение которой у вас есть. После одобрения администратора она появится в каталоге.</p><button class="primary-button compact" id="sendTrackBtn">Отправить музыку боту <span>↗</span></button></div></section>
+      <section class="section-block pricing-block"><div class="section-heading"><div><span class="eyebrow">ДОПОЛНИТЕЛЬНЫЕ ВОЗМОЖНОСТИ</span><h2>Premium</h2></div></div><div class="plans"><article class="plan-card"><span class="plan-name">PRO</span><strong>⭐99</strong><small>30 дней / автопродление</small><button class="buy-btn" data-plan="pro" data-price="99">Купить PRO</button></article><article class="plan-card featured"><span class="plan-name">PREMIUM</span><strong>⭐299</strong><small>30 дней / автопродление</small><button class="buy-btn" data-plan="premium" data-price="299">Купить PREMIUM</button></article></div></section>
     </section>
 
-
-    <!-- Демонстрация -->
-    <section class="demo-card">
-
-        <div class="section-label">
-            МУЗЫКАЛЬНАЯ ЛАБОРАТОРИЯ · АУДИОПЛЕЕР
-        </div>
-
-        <h2>Твоя музыка</h2>
-
-        <p>
-            Загрузи аудиофайл и слушай с эффектами прямо здесь.
-        </p>
-
-        <label class="upload-btn" for="audioFile">
-            <span>＋</span> Выбрать аудиофайл
-        </label>
-        <input class="file-input" id="audioFile" type="file" accept="audio/*">
-
-        <div class="track-panel" id="trackPanel" hidden>
-            <div class="track-info">
-                <span class="track-name" id="trackName">Трек не выбран</span>
-                <span class="track-status" id="trackStatus">Готово</span>
-            </div>
-
-            <div class="audio-visualizer" id="visualizer" aria-hidden="true">
-                <span></span><span></span><span></span><span></span>
-                <span></span><span></span><span></span><span></span>
-                <span></span><span></span><span></span><span></span>
-            </div>
-
-            <audio id="audioPlayer" preload="metadata"></audio>
-
-            <div class="player-row">
-                <button class="demo-btn play-btn" id="demoBtn" type="button" disabled>
-                    ▶ СЛУШАТЬ
-                </button>
-                <span class="time-label" id="timeLabel">0:00 / 0:00</span>
-            </div>
-            <input class="seek-control" id="seekBar" type="range" min="0" max="1000" value="0" aria-label="Позиция трека">
-
-            <div class="audio-controls">
-                <label class="range-control">
-                    <span>Громкость</span>
-                    <input id="volumeControl" type="range" min="0" max="1" step="0.01" value="0.9">
-                </label>
-
-                <label class="select-control">
-                    <span>Скорость</span>
-                    <select id="speedControl">
-                        <option value="0.75">0.75×</option>
-                        <option value="1" selected>1×</option>
-                        <option value="1.25">1.25×</option>
-                        <option value="1.5">1.5×</option>
-                    </select>
-                </label>
-
-                <button class="effect-btn" id="bassToggle" type="button" disabled>
-                    🔊 Усиление баса: ВЫКЛ
-                </button>
-                <button class="effect-btn" id="spatialToggle" type="button" disabled>
-                    🎧 Объёмный звук 8D: ВЫКЛ
-                </button>
-            </div>
-            <p class="privacy-note">Файл обрабатывается в браузере и не загружается на сервер.</p>
-        </div>
-
+    <section class="view" id="view-search" data-view="search">
+      <div class="page-title"><span class="eyebrow">БИБЛИОТЕКА</span><h1>Поиск</h1></div>
+      <label class="search-field"><span>⌕</span><input id="searchInput" type="search" placeholder="Песня, исполнитель, альбом…" autocomplete="off"><button id="clearSearch" aria-label="Очистить" hidden>×</button></label>
+      <p class="subtle" id="searchHint">Ищите на латинице или кириллице.</p>
+      <div class="track-list" id="searchResults"><div class="empty-state">Начните поиск.</div></div>
+      <div class="request-card" id="requestCard" hidden><strong>Не нашли песню?</strong><p>Отправим запрос администратору.</p><button class="secondary-button" id="requestTrackBtn">Запросить эту песню</button></div>
     </section>
 
-
-    <!-- Возможности -->
-    <section class="features">
-
-        <div class="section-title">
-            Возможности VKMUSICX
-        </div>
-
-        <div class="feature-grid">
-
-            <div class="feature">
-                <div class="feature-icon">⑧</div>
-                <h3>ЗВУК 8D</h3>
-                <p>Объёмный звук</p>
-            </div>
-
-            <div class="feature">
-                <div class="feature-icon">〽</div>
-                <h3>УСИЛЕНИЕ БАСА</h3>
-                <p>Мощный бас</p>
-            </div>
-
-            <div class="feature">
-                <div class="feature-icon">⚡</div>
-                <h3>БЫСТРАЯ ОБРАБОТКА</h3>
-                <p>Быстрая обработка</p>
-            </div>
-
-            <div class="feature">
-                <div class="feature-icon">♬</div>
-                <h3>СОХРАНЕНИЕ</h3>
-                <p>Сохранение музыки</p>
-            </div>
-
-        </div>
-
+    <section class="view" id="view-library" data-view="library">
+      <div class="page-title"><span class="eyebrow">ДЛЯ ВАС</span><h1>Библиотека</h1></div>
+      <div class="segmented"><button class="selected" data-library="all">Все треки</button><button data-library="recent">Недавние</button><button data-library="popular">Популярные</button></div>
+      <div class="track-list" id="libraryTracks"><div class="empty-state">Загрузка каталога…</div></div>
     </section>
 
-
-    <!-- Тарифы -->
-    <section class="pricing">
-
-        <div class="section-title">
-            Премиум-доступ
-        </div>
-
-
-        <!-- PRO -->
-        <div class="price-card">
-
-            <div class="plan-tag">
-                PRO
-            </div>
-
-            <div class="old-price">
-                ⭐149
-            </div>
-
-            <div class="price">
-                ⭐99
-                <small>/ 30 дней · автопродление</small>
-            </div>
-
-            <ul>
-                <li>✓ Объёмный звук 8D</li>
-                <li>✓ Усиление баса</li>
-                <li>✓ Сохранение музыки</li>
-                <li>✓ Быстрая обработка</li>
-            </ul>
-
-            <button
-                class="buy-btn"
-                data-plan="pro"
-                data-price="99"
-            >
-                Получить PRO
-            </button>
-
-        </div>
-
-
-        <!-- PREMIUM -->
-        <div class="price-card premium-card">
-
-            <div class="popular">
-                МАКСИМУМ ВОЗМОЖНОСТЕЙ
-            </div>
-
-            <div class="plan-tag">
-                PREMIUM
-            </div>
-
-            <div class="old-price">
-                ⭐499
-            </div>
-
-            <div class="price">
-                ⭐299
-                <small>/ 30 дней · автопродление</small>
-            </div>
-
-            <ul>
-                <li>✓ Всё из PRO</li>
-                <li>✓ Без ограничений</li>
-                <li>✓ Максимальное усиление баса</li>
-                <li>✓ Приоритет №1</li>
-                <li>✓ Эксклюзивные эффекты</li>
-            </ul>
-
-            <button
-                class="buy-btn premium-buy"
-                data-plan="premium"
-                data-price="299"
-            >
-                Получить PREMIUM
-            </button>
-
-        </div>
-
+    <section class="view" id="view-favorites" data-view="favorites">
+      <div class="page-title"><span class="eyebrow">ИЗБРАННОЕ</span><h1>Избранное</h1></div>
+      <div class="track-list" id="favoriteTracks"><div class="empty-state">Загрузка избранного…</div></div>
     </section>
 
-
-    <!-- Профиль -->
-    <section class="user-card">
-
-        <div class="user-avatar">
-            ♫
-        </div>
-
-        <div>
-
-            <div class="user-name" id="userName">
-                ПОЛЬЗОВАТЕЛЬ VKMUSICX
-            </div>
-
-            <div class="user-status" id="userStatus">
-                БЕСПЛАТНЫЙ ТАРИФ
-            </div>
-
-            <button class="cancel-subscription-btn" id="cancelSubscriptionBtn" type="button" hidden>
-                Отключить автопродление
-            </button>
-
-        </div>
-
+    <section class="view" id="view-playlists" data-view="playlists">
+      <div class="page-title row-title"><div><span class="eyebrow">ВАША КОЛЛЕКЦИЯ</span><h1>Плейлисты</h1></div><button class="round-action" id="createPlaylistBtn" aria-label="Создать плейлист">＋</button></div>
+      <div id="playlistList" class="playlist-list"><div class="empty-state">Загрузка плейлистов…</div></div>
     </section>
 
+    <section class="view" id="view-profile" data-view="profile">
+      <div class="page-title"><span class="eyebrow">АККАУНТ</span><h1>Профиль</h1></div>
+      <article class="profile-card"><div class="profile-avatar" id="profileAvatar">♫</div><div><strong id="profileName">Пользователь Telegram</strong><p id="profileStatus">Бесплатный тариф</p></div></article>
+      <div class="profile-menu"><button data-go="favorites"><span>♡</span> Избранное <b>›</b></button><button data-go="playlists"><span>▤</span> Плейлисты <b>›</b></button><button id="profileRequestBtn"><span>＋</span> Запрос песни <b>›</b></button><button id="reportBtn"><span>⚑</span> Жалоба о нарушении авторских прав <b>›</b></button><button id="adminShortcut" hidden><span>⚙</span> Панель администратора <b>›</b></button></div>
+    </section>
 
-    <footer>
-        © 2026 VKMUSICX
-    </footer>
+    <section class="view" id="view-admin" data-view="admin">
+      <div class="page-title"><span class="eyebrow">ТОЛЬКО ДЛЯ АДМИНИСТРАТОРА</span><h1>Управление</h1></div>
+      <div class="admin-tabs"><button class="selected" data-admin="pending">На проверку</button><button data-admin="requests">Запросы</button><button data-admin="reports">Жалобы</button><button data-admin="stats">Статистика</button></div>
+      <div id="adminContent" class="admin-content"><div class="empty-state">Загрузка…</div></div>
+    </section>
 
-</div>
+    <nav class="bottom-nav" aria-label="Основная навигация">
+      <button class="nav-item active" data-go="home"><span>⌂</span><small>Главная</small></button>
+      <button class="nav-item" data-go="search"><span>⌕</span><small>Поиск</small></button>
+      <button class="nav-item" data-go="library"><span>▤</span><small>Библиотека</small></button>
+      <button class="nav-item" data-go="favorites"><span>♡</span><small>Избранное</small></button>
+      <button class="nav-item" data-go="profile"><span>◉</span><small>Профиль</small></button>
+    </nav>
 
+    <aside class="mini-player" id="miniPlayer" hidden>
+      <button class="mini-track" id="miniTrackOpen"><span class="cover small-cover">♫</span><span class="mini-meta"><strong id="miniTitle">—</strong><small id="miniArtist">—</small></span></button>
+      <button class="icon-play" id="miniPlay" aria-label="Воспроизведение или пауза">▶</button>
+      <div class="mini-progress"><span id="miniProgress"></span></div>
+    </aside>
+  </main>
 
-<!-- JavaScript -->
-<script src="app.js"></script>
-
+  <section class="now-playing" id="nowPlaying" hidden aria-modal="true" role="dialog" aria-label="Сейчас играет">
+    <header class="now-header"><button class="round-action" id="closeNowPlaying" aria-label="Закрыть">⌄</button><div><small>СЕЙЧАС ИГРАЕТ</small><strong>MINIAPPVKMUZ</strong></div><button class="round-action" id="nowMore" aria-label="Дополнительно">•••</button></header>
+    <div class="now-body"><div class="cover album-cover" id="albumCover">♫</div><div class="now-track"><div><h2 id="nowTitle">—</h2><p id="nowArtist">—</p></div><button id="nowFavorite" class="favorite-action" aria-label="Добавить в избранное">♡</button></div>
+      <audio id="audioPlayer" preload="metadata"></audio><input class="seek" id="seekBar" type="range" min="0" max="1000" value="0" aria-label="Позиция воспроизведения"><div class="time-row"><span id="currentTime">0:00</span><span id="duration">0:00</span></div>
+      <div class="controls"><button class="sub-control" id="shuffleBtn" aria-label="Перемешать">⤨</button><button class="sub-control" id="previousBtn" aria-label="Предыдущий трек">|◀</button><button class="main-play" id="mainPlay" aria-label="Воспроизвести">▶</button><button class="sub-control" id="nextBtn" aria-label="Следующий трек">▶|</button><button class="sub-control" id="repeatBtn" aria-label="Повтор">↻</button></div>
+      <div class="volume-row"><span>◖</span><input id="volumeControl" type="range" min="0" max="1" step="0.01" value="0.85"><span>◗</span></div><button class="add-playlist-link" id="addToPlaylistBtn">＋ Добавить в плейлист</button>
+    </div>
+  </section>
+  <section class="form-modal" id="formModal" hidden role="dialog" aria-modal="true" aria-labelledby="formModalTitle">
+    <form class="form-modal-card" id="formModalForm">
+      <h2 id="formModalTitle">Форма</h2>
+      <div id="formModalFields"></div>
+      <div class="form-modal-actions"><button type="button" class="secondary-button" id="formModalCancel">Отмена</button><button type="submit" class="primary-button" id="formModalSubmit">Готово</button></div>
+    </form>
+  </section>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
 </body>
 </html>

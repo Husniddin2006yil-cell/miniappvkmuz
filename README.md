@@ -1,111 +1,57 @@
-# VKMuzPremium — Telegram Mini App и Telegram Stars
+# MINIAPPVKMUZ — Telegram musiqa platformasi
 
-Русскоязычный Telegram Mini App для VKMuzPremium: музыка обрабатывается локально в браузере, а цифровые подписки оплачиваются Telegram Stars (`XTR`). В репозитории находятся статический Mini App и Cloudflare Worker с базой D1.
+Bu loyiha mavjud VKMuzPremium Telegram Mini App va Telegram Stars backend’i asosida kengaytirilmoqda. Mavjud to‘lov marshrutlari saqlanadi; yangi katalog, Telegram kanalida saqlash, admin tasdig‘i, qidiruv, sevimlilar, playlistlar, huquq shikoyatlari va HTML5 audio player qo‘shilgan. Musiqa fayllari R2 yoki server diskiga ko‘chirilmaydi.
 
-## Реализовано
+## Arxitektura
 
-- **PRO — ⭐99 за 30 дней** и **PREMIUM — ⭐299 за 30 дней**; подписки используют ежемесячное автопродление Telegram Stars.
-- Worker проверяет подпись `Telegram.WebApp.initData`, создаёт счёт через Telegram Bot API, подтверждает `pre_checkout_query` и активирует доступ только после `successful_payment` от Telegram.
-- Статус подписки, срок действия и отключение автопродления доступны в Mini App. Бот отвечает на `/start`, `/plan`, `/cancel`, `/terms` и `/paysupport`.
-- Аудиофайл обрабатывается локально; Mini App не отправляет его на сервер.
+- **Frontend:** statik, mobil-first Telegram Mini App (`index.html`, `style.css`, `app.js`), Cloudflare Pages uchun tayyor.
+- **API va bot:** Cloudflare Worker (`payments-worker/worker.js`, `payments-worker/music.js`); mavjud Stars to‘lov API’lari saqlanadi.
+- **Ma’lumotlar:** mavjud `vkmuzpremium_stars` D1 bazasi; versioned migration’lar eski to‘lov sxemasini saqlab, musiqa jadvallarini qo‘shadi.
+- **Fayllar:** Telegram `file_id` faqat backend/D1’da saqlanadi. Huquq egasining tasdig‘i va admin ruxsatidan keyin bot trekni shaxsiy kanalga joylaydi. Katalogda faqat tasdiqlangan treklar ko‘rinadi. Frontend Telegram `file_id` olmaydi.
+- **Audio oqimi:** Worker faqat tasdiqlangan trekka 10 daqiqalik imzolangan URL beradi; tokenni Worker ichida saqlab, Telegram’dan oqimni uzatadi va `Range` sarlavhasini upstream’ga yuboradi.
 
-> Для цифровых товаров и услуг внутри Telegram правила Telegram требуют использовать Stars (`XTR`): [официальные правила](https://core.telegram.org/bots/payments-stars).
+## Telegram fayl cheklovi
 
-## Развертывание в Cloudflare аккаунте Shamsiddinov07xz
+Telegram’ning standart Bot API hujjatlarida `getFile` orqali yuklab olish limiti 20 MB deb ko‘rsatilgan. 20 MB dan katta trek Telegram kanalida saqlanishi mumkin, biroq ushbu standart Worker proxy orqali tinglanmasligi mumkin. Bunday holatda API 413 bilan aniq xabar qaytaradi; trek R2’ga ko‘chirilmaydi. Kattaroq fayllarni oqimlash uchun alohida boshqariladigan Local Bot API server yoki boshqa ruxsatli manba/streaming yechimi kerak. Telegram file gateway’ning Range/seek xulqi production’da hali tekshirilmagan; barcha treklar uchun seek kafolatlanmaydi.
 
-Команды ниже предназначены для терминала на вашем компьютере. Запускайте их под Cloudflare аккаунтом, которому принадлежит `shamsiddinov07xz.workers.dev`. Токен бота не присылайте в чат и не добавляйте в GitHub.
+## Telegram va Cloudflare sozlash
 
-### 1. Скачать репозиторий и войти в нужный Cloudflare аккаунт
+1. Telegram’da xususiy kanal yarating. Botga kanalga post qo‘yish va o‘chirish huquqini bering. Foydalanuvchilarga kanal havolasini bermang.
+2. Cloudflare Worker Secrets’da `BOT_TOKEN` (mavjud), `CHANNEL_ID`, `ADMIN_IDS` (vergul bilan ajratilgan Telegram raqamli ID’lari) va tasodifiy `STREAM_SECRET` kiriting. Maxfiy qiymatlarni GitHub’ga commit qilmang.
+3. `payments-worker/migrations` ichidagi migration’larni amaldagi D1 bazaga qo‘llang:
 
-Установите Node.js, затем выполните:
+   ```sh
+   cd payments-worker
+   npx wrangler d1 migrations apply vkmuzpremium_stars --remote
+   ```
 
-```bash
-git clone https://github.com/Husniddin2006yil-cell/vkmuzpremium-stars.git
-cd vkmuzpremium-stars/payments-worker
-npx wrangler login
-```
+   Avval to‘g‘ri Cloudflare akkaunti va D1 bazasini tasdiqlang. Joriy `wrangler.toml` dagi D1 ID (`f8a289d5-0e8f-442f-8d89-25b142270e5f`) hozirgi CLI akkauntida topilmadi (API 7404). Shu akkauntda `vkmuzpremium_stars` nomli boshqa ID ko‘rindi; production Worker qaysi D1’ga ulanganligi tasdiqlanmagan, shuning uchun ID’ni taxminan almashtirib migration qo‘llamang. Avval to‘g‘ri Cloudflare credential va Worker binding’ini aniqlang. Migration-ууд additive бөгөөд өмнөх Stars schema-г хадгалах зорилготой.
+4. `GET /health?check=telegram` orqali Worker, D1 va botni faqat o‘qish rejimida tekshiring. Joriy production diagnostikasida `webhookMatches: false` qaytdi. Webhook boshqa serverga ko‘rsatayotgan bo‘lishi mumkin; eski bot funksiyalariga ta’sirini tekshirmasdan uni almashtirmang. Zarurat va ruxsat aniq bo‘lgach, mavjud `/setup` sahifasida avval webhook’ni ko‘rib, so‘ng alohida tasdiqlash talab qilinadi. Yangi webhook `callback_query` yangilanishlarini qabul qilishi lozim.
+5. Frontend’ni `miniappvkmuz` nomli Cloudflare Pages loyihasiga ulang yoki deploy qiling (root `/`, build command bo‘sh yoki `exit 0`, output directory `.`). `app.js` dagi API manzili mavjud `vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev` Worker’iga moslangan.
+6. Pages URL’ini Telegram BotFather’da Mini App URL sifatida ko‘rsating.
 
-В открывшемся браузере войдите именно в Cloudflare аккаунт, где работает Mini App по адресу `https://vkmuzpremium-stars.shamsiddinov07xz.workers.dev/`. Если Wrangler показывает другой аккаунт, не продолжайте — сначала переключите Cloudflare login.
+## Bot va moderation oqimi
 
-### 2. База D1 уже создана
+Foydalanuvchi botga Telegram audio yoki MP3 fayl yuboradi. Bot `file_unique_id` orqali dublikatni tekshiradi va faylni D1’da `awaiting_rights` holatida saqlaydi. Foydalanuvchi inline tugma bilan tarqatish huquqini tasdiqlashi kerak; shundan so‘ng adminlarga tasdiqlash/rad etish tugmalari bor xabar yuboriladi. Admin ID serverdagi Worker konfiguratsiyasi bilan tekshiriladi. Tasdiqlash vaqtida bot mavjud Telegram `file_id`’ni xususiy kanalga yuboradi va kanal message ID’sini D1’da qayd qiladi.
 
-База `vkmuzpremium_stars` создана в аккаунте `Shamsiddinov07xz@gmail.com's Account`, а её ID уже записан в `payments-worker/wrangler.toml`. **Не создавайте вторую базу и не заменяйте этот ID.**
+Web admin paneli moderatsiya navbati, qo‘shiq so‘rovlari, mualliflik huquqi shikoyatlari va statistikani ko‘rsatadi. Oddiy foydalanuvchi admin API’dan 403 oladi. Trekni olib tashlashda Worker katalogdan yashiradi va kanal postini o‘chirishga urinadi.
 
-### 3. Инициализировать таблицы
+## Mahalliy tekshiruv
 
-Из каталога `vkmuzpremium-stars/payments-worker` войдите именно в Cloudflare аккаунт владельца D1 и запустите:
+`payments-worker` katalogida:
 
-```bash
-npx wrangler login
-npx wrangler d1 execute vkmuzpremium_stars --remote --file=./schema.sql
-```
-
-Схема использует `CREATE TABLE IF NOT EXISTS`; повторное применение не удаляет существующие таблицы.
-Если Wrangler сообщает об отсутствии доступа, проверьте, что в открывшемся браузере выбран правильный Cloudflare аккаунт.
-
-### 4. Добавить токен бота как Secret и развернуть Worker
-
-```bash
-npx wrangler secret put BOT_TOKEN
-npx wrangler deploy
-```
-
-На запросе `secret value` вставьте токен `@VkMuzicXbot` локально в терминале Wrangler. Токен не нужен в HTML/JavaScript, GitHub, обычных Worker variables или сообщениях.
-
-Worker создаётся как `vkmuzpremium-stars-payments`; при включённом `workers.dev` ожидаемый адрес — `https://vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev`.
-
-### 5. Опубликовать Mini App обновление
-
-Файл `app.js` уже указывает на этот Worker, а `wrangler.toml` задаёт `/start` кнопке текущий Mini App адрес. Опубликуйте корень репозитория тем же способом, которым был развернут сайт `https://vkmuzpremium-stars.shamsiddinov07xz.workers.dev/`. Если статический сайт подключён к GitHub, выполните redeploy после обновления репозитория.
-
-В BotFather задайте URL Mini App:
-
-```text
-https://vkmuzpremium-stars.shamsiddinov07xz.workers.dev/
-```
-
-### 6. Проверить backend и Telegram
-
-Откройте:
-
-```text
-https://vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev/health
-https://vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev/health?check=telegram
-```
-
-Второй адрес выполняет read-only диагностику D1, токена через `getMe` и текущего webhook; он ничего не переключает. Ожидается `configured: true`, корректный username бота и `database: true`.
-
-Если `webhookMatches` равно `false`, откройте `/setup` на Worker адресе. Сначала проверьте действующий webhook; переключайте его только если готовы заменить предыдущий webhook этого бота. Не подтверждайте переключение, если старый сервер ещё должен принимать обновления.
-
-После совпадения webhook откройте Mini App **в Telegram** и проверьте сначала статусы `/health`, затем покупку ⭐99/⭐299. Stars — реальные платежи. Локальные тесты деньги не списывают.
-
-## Структура
-
-```text
-index.html
-style.css
-app.js
-payments-worker/
-  worker.js
-  schema.sql
-  wrangler.toml
-  test/
-```
-
-## Локальные проверки
-
-В каталоге `payments-worker`:
-
-```bash
+```sh
 npm test
 npx wrangler deploy --dry-run
 ```
 
-Тесты имитируют Bot API и D1; они не списывают Stars и не обращаются к настоящим пользователям.
+Avtomatik testlar mavjud Stars to‘lov regressiyalarini, Telegram `initData` imzosini, katalogdan Telegram file ID’lari sizib chiqmasligini, admin himoyasini, transliteratsiyali qidiruvni va 20 MB dan katta oqimni aniq rad etishni tekshiradi. Haqiqiy bot upload’i, kanal, webhook, secrets, Pages deployment va iOS/Android WebView playback’ni live tasdiqlash uchun tegishli Telegram hamda Cloudflare sozlamalari talab qilinadi.
 
-## Безопасность
+## Hozirgi tekshiruv holati
 
-- Не добавляйте bot token, `.env`, приватные ключи или платёжные данные в Git.
-- `BOT_TOKEN` хранится только в Cloudflare Worker Secret.
-- Сначала проверьте текущий webhook перед заменой: у бота может быть другой активный сервер.
-- Публичный health endpoint не выводит секреты.
+- Mavjud PRO/PREMIUM Stars API, D1 subscription ma’lumotlari va to‘lov marshrutlari saqlangan.
+- Worker music routelari, frontend va mock regression testlari yozilgan.
+- Production Worker hamda sahifa hozircha eski versiyani ko‘rsatmoqda; Cloudflare write/deploy qilinmagan: mavjud CLI credential bir akkauntga kiradi, lekin Wrangler’dagi D1 ID u akkauntda topilmadi; Pages ro‘yxati ham bo‘sh chiqdi. To‘g‘ri binding tasdiqlanmaguncha production deploy yoki migration qilinmaydi.
+- Production `webhookMatches` false. Uni ko‘r-ko‘rona o‘zgartirish eski bot funksiyalarini uzishi mumkin.
+- Audio oqimi va Range/seek, background playback real Telegram WebView’da hali live sinovdan o‘tmagan.
+- Pages `miniappvkmuz` resursi va Worker Secrets’ni yaratish/sozlash Cloudflare’da to‘g‘ri account/D1 binding va Pages resource aniqlanishi, shuningdek `CHANNEL_ID` hamda `ADMIN_IDS` secret’lari talab qilinadi. `CLOUDFLARE_API_TOKEN` mavjud, ammo loyiha uchun alohida VKMuz token bu shell’da mavjud emas.
