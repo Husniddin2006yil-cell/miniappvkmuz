@@ -1,57 +1,81 @@
 # MINIAPPVKMUZ — Telegram musiqa platformasi
 
-Bu loyiha mavjud VKMuzPremium Telegram Mini App va Telegram Stars backend’i asosida kengaytirilmoqda. Mavjud to‘lov marshrutlari saqlanadi; yangi katalog, Telegram kanalida saqlash, admin tasdig‘i, qidiruv, sevimlilar, playlistlar, huquq shikoyatlari va HTML5 audio player qo‘shilgan. Musiqa fayllari R2 yoki server diskiga ko‘chirilmaydi.
+Loyiha mavjud VKMuzPremium bot/Mini App va Telegram Stars to‘lov tizimi yoniga musiqa katalogi hamda tinglash imkoniyatlarini qo‘shadi. Foydalanuvchi yuborgan trek avval tarqatish huquqini tasdiqlash va admin moderatsiyasidan o‘tadi; tasdiqlangach bot uni bitta xususiy Telegram kanalga joylaydi. Musiqa fayllari Telegram’da saqlanadi — Cloudflare R2 yoki boshqa pullik fayl ombori ishlatilmaydi.
 
-## Arxitektura
+Mini App interfeysi rus tilida. Loyiha kodi mavjud GitHub repozitoriysining `feature/miniappvkmuz-music-platform` branchida.
 
-- **Frontend:** statik, mobil-first Telegram Mini App (`index.html`, `style.css`, `app.js`), Cloudflare Pages uchun tayyor.
-- **API va bot:** Cloudflare Worker (`payments-worker/worker.js`, `payments-worker/music.js`); mavjud Stars to‘lov API’lari saqlanadi.
-- **Ma’lumotlar:** mavjud `vkmuzpremium_stars` D1 bazasi; versioned migration’lar eski to‘lov sxemasini saqlab, musiqa jadvallarini qo‘shadi.
-- **Fayllar:** Telegram `file_id` faqat backend/D1’da saqlanadi. Huquq egasining tasdig‘i va admin ruxsatidan keyin bot trekni shaxsiy kanalga joylaydi. Katalogda faqat tasdiqlangan treklar ko‘rinadi. Frontend Telegram `file_id` olmaydi.
-- **Audio oqimi:** Worker faqat tasdiqlangan trekka 10 daqiqalik imzolangan URL beradi; tokenni Worker ichida saqlab, Telegram’dan oqimni uzatadi va `Range` sarlavhasini upstream’ga yuboradi.
+## Tarkibi
 
-## Telegram fayl cheklovi
+- **Frontend:** `index.html`, `style.css`, `app.js` — mobilga mos Telegram Mini App: qidiruv, pleyer, navbat, oldingi/keyingi trek, progress, sevimlilar, playlistlar, oxirgi tinglanganlar, musiqa so‘rovi va admin bo‘limlari.
+- **Worker:** `payments-worker/worker.js` hamda `payments-worker/music.js` — mavjud Stars/to‘lov marshrutlari bilan bir Worker’da ishlaydigan musiqa API’si, bot xabarlari va moderatsiya handlerlari.
+- **D1:** `payments-worker/migrations/0001_existing_stars.sql` va `0002_music_platform.sql` — mavjud to‘lov jadvallarini saqlagan holda musiqa, foydalanuvchi, sevimli, playlist, tarix, so‘rov va shikoyat jadvallarini qo‘shadi.
+- **Fayllar:** D1’da Telegram `file_id` va metama’lumot saqlanadi; audio fayl Telegram kanalidan tashqariga ko‘chirilmaydi. Frontend’ga Telegram `file_id` berilmaydi.
 
-Telegram’ning standart Bot API hujjatlarida `getFile` orqali yuklab olish limiti 20 MB deb ko‘rsatilgan. 20 MB dan katta trek Telegram kanalida saqlanishi mumkin, biroq ushbu standart Worker proxy orqali tinglanmasligi mumkin. Bunday holatda API 413 bilan aniq xabar qaytaradi; trek R2’ga ko‘chirilmaydi. Kattaroq fayllarni oqimlash uchun alohida boshqariladigan Local Bot API server yoki boshqa ruxsatli manba/streaming yechimi kerak. Telegram file gateway’ning Range/seek xulqi production’da hali tekshirilmagan; barcha treklar uchun seek kafolatlanmaydi.
+## Muhim texnik cheklovlar
 
-## Telegram va Cloudflare sozlash
+Telegram’ning standart Bot API `getFile` yuklab olish limiti 20 MB. 20 MB’dan katta trek Telegram kanalida saqlanishi mumkin, ammo joriy Worker oqimi orqali tinglanmaydi va aniq xato qaytaradi. Bu limitni chetlab o‘tish uchun Telegram Local Bot API serveri yoki alohida ruxsatli streaming manbasi kerak bo‘ladi; R2 ishlatilmaydi. Telegram fayl gateway’ida `Range`/seek xatti-harakati va Telegram WebView’dagi background playback hali haqiqiy telefonda tasdiqlanmagan.
 
-1. Telegram’da xususiy kanal yarating. Botga kanalga post qo‘yish va o‘chirish huquqini bering. Foydalanuvchilarga kanal havolasini bermang.
-2. Cloudflare Worker Secrets’da `BOT_TOKEN` (mavjud), `CHANNEL_ID`, `ADMIN_IDS` (vergul bilan ajratilgan Telegram raqamli ID’lari) va tasodifiy `STREAM_SECRET` kiriting. Maxfiy qiymatlarni GitHub’ga commit qilmang.
-3. `payments-worker/migrations` ichidagi migration’larni amaldagi D1 bazaga qo‘llang:
+## Hozir tasdiqlangan holat
 
-   ```sh
-   cd payments-worker
-   npx wrangler d1 migrations apply vkmuzpremium_stars --remote
-   ```
+- Cloudflare Pages loyihasi `miniappvkmuz` joylangan: `https://miniappvkmuz.pages.dev`.
+- Cloudflare production Worker nomi `vkmuzpremium-stars-payments`; D1 binding `DB` aynan `vkmuzpremium_stars` bazasiga (`f8a289d5-0e8f-442f-8d89-25b142270e5f`) ulangan.
+- Production D1’da musiqiy migration’lar qo‘llangan. Avvalgi `orders` (89 yozuv) va `webhook_updates` (53 yozuv) qatorlari migration’dan keyin saqlangan.
+- Cloudflare Worker’da `BOT_TOKEN`, `CHANNEL_ID`, `ADMIN_IDS`, `STREAM_SECRET` secret nomlari mavjud. Ularning qiymatlarini kodga, GitHub’ga yoki chatga yozmang.
+- Yangi Worker music bundle production’ga hali joylanmagan. GitHub source va Pages mavjudligi production API yangilangan degani emas.
+- Production webhook URL’i Worker’ga mos emas (`webhookMatches: false`). Uni hozircha almashtirmang: eski botning repoda bo‘lmagan boshqa funksiyalari to‘xtashi mumkin. Ushbu repoda mavjud Stars/to‘lov mantiqi saqlangan, biroq tashqi eski serverdagi noma’lum handlerlar haqida kod yo‘q.
 
-   Avval to‘g‘ri Cloudflare akkaunti va D1 bazasini tasdiqlang. Joriy `wrangler.toml` dagi D1 ID (`f8a289d5-0e8f-442f-8d89-25b142270e5f`) hozirgi CLI akkauntida topilmadi (API 7404). Shu akkauntda `vkmuzpremium_stars` nomli boshqa ID ko‘rindi; production Worker qaysi D1’ga ulanganligi tasdiqlanmagan, shuning uchun ID’ni taxminan almashtirib migration qo‘llamang. Avval to‘g‘ri Cloudflare credential va Worker binding’ini aniqlang. Migration-ууд additive бөгөөд өмнөх Stars schema-г хадгалах зорилготой.
-4. `GET /health?check=telegram` orqali Worker, D1 va botni faqat o‘qish rejimida tekshiring. Joriy production diagnostikasida `webhookMatches: false` qaytdi. Webhook boshqa serverga ko‘rsatayotgan bo‘lishi mumkin; eski bot funksiyalariga ta’sirini tekshirmasdan uni almashtirmang. Zarurat va ruxsat aniq bo‘lgach, mavjud `/setup` sahifasida avval webhook’ni ko‘rib, so‘ng alohida tasdiqlash talab qilinadi. Yangi webhook `callback_query` yangilanishlarini qabul qilishi lozim.
-5. Frontend’ni `miniappvkmuz` nomli Cloudflare Pages loyihasiga ulang yoki deploy qiling (root `/`, build command bo‘sh yoki `exit 0`, output directory `.`). `app.js` dagi API manzili mavjud `vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev` Worker’iga moslangan.
-6. Pages URL’ini Telegram BotFather’da Mini App URL sifatida ko‘rsating.
+## Wrangler orqali Worker’ni deploy qilish
 
-## Bot va moderation oqimi
+Bu buyruqlarni Node.js va Git o‘rnatilgan kompyuterda, Cloudflare hisobiga kirish imkoningiz bo‘lganda bajaring. Repozitoriy allaqachon clone qilingan bo‘lsa:
 
-Foydalanuvchi botga Telegram audio yoki MP3 fayl yuboradi. Bot `file_unique_id` orqali dublikatni tekshiradi va faylni D1’da `awaiting_rights` holatida saqlaydi. Foydalanuvchi inline tugma bilan tarqatish huquqini tasdiqlashi kerak; shundan so‘ng adminlarga tasdiqlash/rad etish tugmalari bor xabar yuboriladi. Admin ID serverdagi Worker konfiguratsiyasi bilan tekshiriladi. Tasdiqlash vaqtida bot mavjud Telegram `file_id`’ni xususiy kanalga yuboradi va kanal message ID’sini D1’da qayd qiladi.
+```sh
+git checkout feature/miniappvkmuz-music-platform
+git pull --ff-only origin feature/miniappvkmuz-music-platform
+cd payments-worker
+npx wrangler login
+export CLOUDFLARE_ACCOUNT_ID=fb6fa05c6af66d8cd00be94d13206674
+npx wrangler whoami
+npx wrangler secret list --name vkmuzpremium-stars-payments
+npm test
+npx wrangler deploy --dry-run
+npx wrangler deploy
+```
 
-Web admin paneli moderatsiya navbati, qo‘shiq so‘rovlari, mualliflik huquqi shikoyatlari va statistikani ko‘rsatadi. Oddiy foydalanuvchi admin API’dan 403 oladi. Trekni olib tashlashda Worker katalogdan yashiradi va kanal postini o‘chirishga urinadi.
+Windows PowerShell’da akkaunt ID’sini quyidagicha belgilang:
 
-## Mahalliy tekshiruv
+```powershell
+$env:CLOUDFLARE_ACCOUNT_ID = "fb6fa05c6af66d8cd00be94d13206674"
+```
 
-`payments-worker` katalogida:
+Davom etishdan oldin `wrangler whoami` kerakli Cloudflare hisobini ko‘rsatishini tasdiqlang. `secret list` faqat nomlarni chiqaradi; unda `BOT_TOKEN`, `CHANNEL_ID`, `ADMIN_IDS`, `STREAM_SECRET` bo‘lishi kerak. Dry-run’da `DB` bindingi `vkmuzpremium_stars` bazasiga, `MINI_APP_URL` esa `https://miniappvkmuz.pages.dev` manziliga qarashini tekshiring. Hisob, binding yoki secret nomlari kutilgandek bo‘lmasa, deployni to‘xtating. Secret qiymatlarini terminal natijasi, GitHub yoki chatga ko‘chirmang. Ushbu deploy uchun D1 migration’ni qayta qo‘llash shart emas.
+
+Deploydan keyin secret nomlarini yana tekshirib, quyidagi read-only diagnostikani bajaring:
+
+```sh
+npx wrangler secret list --name vkmuzpremium-stars-payments
+curl -fsS 'https://vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev/health?check=telegram'
+curl -i -X POST 'https://vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev/api/music/catalog' \
+  -H 'Content-Type: application/json' --data '{"initData":"invalid"}'
+```
+
+Oxirgi so‘rov `401` qaytarishi kutiladi: musiqa API javob beryapti va noto‘g‘ri Telegram sessiyasini rad etyapti. `/health?check=telegram` webhook manzilini ham o‘qib tekshiradi, lekin uni o‘zgartirmaydi.
+
+## Webhook va haqiqiy Telegram sinovi
+
+Foydalanuvchi botga audio yuborganda musiqa moderatsiyasi ishlashi uchun `message` va `callback_query` yangilanishlari Worker handleriga yetib kelishi kerak. Hozirgi production webhook boshqa manzilga yo‘nalgan. **Webhook’ni ko‘r-ko‘rona o‘zgartirmang.** Avval eski bot serverining barcha funksiyalari aniqlanib, Worker’da saqlangani yoki muqobil ravishda birga ishlashi isbotlansin; keyin webhook o‘zgarishi alohida tekshiriladi.
+
+Production sinovlar ketma-ketligi: Mini App’ni Telegram’da ochish; qidiruv va pleyerni tekshirish; test audio yuborib huquq tasdig‘ini berish; admin sifatida tasdiqlab kanalga joylash; katalogda ko‘rinishini tekshirish; sevimli/playlist/tarix/so‘rovlarni tekshirish. Bular haqiqiy bot, admin hisobi va telefon orqali bajarilishi kerak. Mock testlar yoki brauzerdagi ko‘rinish haqiqiy Telegram sinovining o‘rnini bosmaydi.
+
+## Lokal testlar
+
+`payments-worker` ichida:
 
 ```sh
 npm test
+node --check worker.js
+node --check music.js
+node --check ../app.js
 npx wrangler deploy --dry-run
 ```
 
-Avtomatik testlar mavjud Stars to‘lov regressiyalarini, Telegram `initData` imzosini, katalogdan Telegram file ID’lari sizib chiqmasligini, admin himoyasini, transliteratsiyali qidiruvni va 20 MB dan katta oqimni aniq rad etishni tekshiradi. Haqiqiy bot upload’i, kanal, webhook, secrets, Pages deployment va iOS/Android WebView playback’ni live tasdiqlash uchun tegishli Telegram hamda Cloudflare sozlamalari talab qilinadi.
-
-## Hozirgi tekshiruv holati
-
-- Mavjud PRO/PREMIUM Stars API, D1 subscription ma’lumotlari va to‘lov marshrutlari saqlangan.
-- Worker music routelari, frontend va mock regression testlari yozilgan.
-- Production Worker hamda sahifa hozircha eski versiyani ko‘rsatmoqda; Cloudflare write/deploy qilinmagan: mavjud CLI credential bir akkauntga kiradi, lekin Wrangler’dagi D1 ID u akkauntda topilmadi; Pages ro‘yxati ham bo‘sh chiqdi. To‘g‘ri binding tasdiqlanmaguncha production deploy yoki migration qilinmaydi.
-- Production `webhookMatches` false. Uni ko‘r-ko‘rona o‘zgartirish eski bot funksiyalarini uzishi mumkin.
-- Audio oqimi va Range/seek, background playback real Telegram WebView’da hali live sinovdan o‘tmagan.
-- Pages `miniappvkmuz` resursi va Worker Secrets’ni yaratish/sozlash Cloudflare’da to‘g‘ri account/D1 binding va Pages resource aniqlanishi, shuningdek `CHANNEL_ID` hamda `ADMIN_IDS` secret’lari talab qilinadi. `CLOUDFLARE_API_TOKEN` mavjud, ammo loyiha uchun alohida VKMuz token bu shell’da mavjud emas.
+Hozirgi avtomatik testlar: **11 ta o‘tdi**. Ular Mini App initData tekshiruvi, to‘lov regressiyasi, takroriy payment yangilanishi, katalogdagi maxfiy file ID’lar, admin huquqi, qidiruv transliteratsiyasi va 20 MB’dan katta audio cheklovini qamrab oladi. Haqiqiy Telegram webhook, audio oqimi, kanalga post, iOS/Android seek va background playback sinovi alohida talab qilinadi.
