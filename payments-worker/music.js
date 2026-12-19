@@ -27,7 +27,7 @@ async function verifyInitData(initData, botToken) {
   const params = new URLSearchParams(initData); const received = params.get("hash");
   if (!received || !/^[a-f0-9]{64}$/i.test(received)) return null;
   const check = Array.from(params.entries()).filter(([k]) => k !== "hash").sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => `${k}=${v}`).join("\n");
-  const secret = await hmac(encoder.encode("WebAppData"), botToken);
+  const secret = await hmac(encoder.encode(botToken), "WebAppData");
   if (!safeEqual(hex(await hmac(secret, check)).toLowerCase(), received.toLowerCase())) return null;
   const authDate = Number(params.get("auth_date")); const now = Math.floor(Date.now() / 1000);
   if (!Number.isFinite(authDate) || authDate > now + 60 || now - authDate > INIT_DATA_MAX_AGE) return null;

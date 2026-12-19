@@ -14,7 +14,7 @@ function hex(bytes) {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function signedInitData(userId = 12345) {
+async function signedInitData(userId = 12345, reverse = false) {
   const params = new URLSearchParams();
   params.set("auth_date", String(Math.floor(Date.now() / 1000)));
   params.set("user", JSON.stringify({ id: userId, first_name: "Тест" }));
@@ -22,7 +22,9 @@ async function signedInitData(userId = 12345) {
     .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
-  const secret = await hmac(encoder.encode("WebAppData"), BOT_TOKEN);
+  const secret = reverse
+    ? await hmac(encoder.encode("WebAppData"), BOT_TOKEN)
+    : await hmac(encoder.encode(BOT_TOKEN), "WebAppData");
   params.set("hash", hex(await hmac(secret, checkString)));
   return params.toString();
 }
@@ -91,6 +93,13 @@ test("basic health reports configured services without exposing credentials", as
 test("invalid Mini App initData is rejected before database access", async () => {
   const db = makeDb({ first: async () => { throw new Error("DB must not be queried"); } });
   const response = await worker.fetch(jsonRequest("/api/status", { initData: "invalid" }), { DB: db, BOT_TOKEN });
+  assert.equal(response.status, 401);
+  assert.equal(db.calls.length, 0);
+});
+
+test("reversed Telegram initData HMAC key order is rejected before database access", async () => {
+  const db = makeDb({ first: async () => { throw new Error("DB must not be queried"); } });
+  const response = await worker.fetch(jsonRequest("/api/status", { initData: await signedInitData(12345, true) }), { DB: db, BOT_TOKEN });
   assert.equal(response.status, 401);
   assert.equal(db.calls.length, 0);
 });

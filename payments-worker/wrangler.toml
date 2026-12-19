@@ -4,7 +4,7 @@ compatibility_date = "2026-10-02"
 workers_dev = true
 
 [vars]
-MINI_APP_URL = "https://vkmuzpremium-stars.shamsiddinov07xz.workers.dev"
+MINI_APP_URL = "https://miniappvkmuz.pages.dev"
 
 [[d1_databases]]
 binding = "DB"

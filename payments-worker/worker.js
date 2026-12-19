@@ -72,7 +72,7 @@ async function verifyInitData(initData, botToken) {
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
 
-  const secret = await signHmac(new TextEncoder().encode("WebAppData"), botToken);
+  const secret = await signHmac(new TextEncoder().encode(botToken), "WebAppData");
   const expectedHash = toHex(await signHmac(secret, checkString));
   if (!safeEqual(expectedHash.toLowerCase(), receivedHash.toLowerCase())) return null;
 
