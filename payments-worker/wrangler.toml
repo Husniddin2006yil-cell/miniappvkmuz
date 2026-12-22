@@ -6,9 +6,9 @@ workers_dev = true
 [vars]
 MINI_APP_URL = "https://vkmuzpremium-stars.shamsiddinov07xz.workers.dev"
 # Музыкальный канал: числовой ID (-100...) или @username. Бот должен быть администратором канала.
-# CHANNEL_ID = "-1001234567890"
+CHANNEL_ID = "-1003939199104"
 # Telegram ID администраторов через запятую: им приходят запросы на треки.
-# ADMIN_IDS = "123456789"
+ADMIN_IDS = "1999635628"
 # Лимит прослушиваний FREE в сутки (по умолчанию 20):
 # FREE_DAILY_PLAYS = "20"
 
