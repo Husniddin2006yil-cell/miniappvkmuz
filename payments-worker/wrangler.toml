@@ -4,7 +4,7 @@ compatibility_date = "2026-10-02"
 workers_dev = true
 
 [vars]
-MINI_APP_URL = "https://vkmuzpremium-stars.shamsiddinov07xz.workers.dev"
+MINI_APP_URL = "https://miniappvkmuz.pages.dev"
 # Музыкальный канал: числовой ID (-100...) или @username. Бот должен быть администратором канала.
 CHANNEL_ID = "-1003939199104"
 # Telegram ID администраторов через запятую: им приходят запросы на треки.
