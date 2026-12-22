@@ -6,286 +6,427 @@
 
     <meta
         name="viewport"
-        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     >
+    <meta name="theme-color" content="#121212">
 
     <title>VKMuzPremium</title>
 
     <!-- Telegram Mini App -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
-    <!-- Дизайн -->
     <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
 
-<div class="app">
+<!-- Иконки (используются через <use href="#i-...">) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+        <symbol id="i-library" viewBox="0 0 24 24"><path d="M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 5h-3v5.5c0 1.38-1.12 2.5-2.5 2.5S10 13.88 10 12.5s1.12-2.5 2.5-2.5c.57 0 1.08.19 1.5.51V5h4v2zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6z"/></symbol>
+        <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></symbol>
+        <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.2-9.3C1.7 8 3.6 5 6.7 5c1.9 0 3.4 1 5.3 3 1.9-2 3.4-3 5.3-3 3.1 0 5 3 3.9 6.2-1.7 4.7-9.2 9.3-9.2 9.3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+        <symbol id="i-heart-fill" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.2-9.3C1.7 8 3.6 5 6.7 5c1.9 0 3.4 1 5.3 3 1.9-2 3.4-3 5.3-3 3.1 0 5 3 3.9 6.2-1.7 4.7-9.2 9.3-9.2 9.3z"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 14.6-4-4 1.4-1.4 2.6 2.6 5-5 1.4 1.4z"/></symbol>
+        <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></symbol>
+        <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zM16 6h2v12h-2z"/></symbol>
+        <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12 18 18V6z"/></symbol>
+        <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2zM14.5 4l2.05 2.05L4 18.6 5.4 20 17.95 7.45 20 9.5V4zm.3 9.4-1.4 1.4 3.15 3.15L14.5 20H20v-5.5l-2.05 2.05z"/></symbol>
+        <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></symbol>
+        <symbol id="i-down" viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></symbol>
+        <symbol id="i-left" viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6a5 5 0 0 0-10 0v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zM9 6a3 3 0 0 1 6 0v2H9z"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></symbol>
+        <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z"/></symbol>
+        <symbol id="i-note" viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8z"/></symbol>
+    </defs>
+</svg>
+
+<div class="app" id="app">
 
     <!-- Верхняя панель -->
     <header class="topbar">
+        <button class="avatar-btn" id="profileBtn" type="button" data-go="premium" data-i18n-aria="aria.profile">♫</button>
 
-        <div>
-            <div class="brand">VKMUSICX</div>
-            <div class="subtitle">МУЗЫКАЛЬНАЯ ЛАБОРАТОРИЯ</div>
+        <div class="greet">
+            <div class="greet-title" id="greeting"></div>
+            <div class="greet-sub" data-i18n="app.subtitle"></div>
         </div>
 
-        <button class="profile-btn" id="profileBtn">
-            ●
+        <button class="lang-btn" id="langBtn" type="button" data-i18n-aria="aria.language">
+            <span id="langLabel">RU</span>
         </button>
-
     </header>
 
+    <div class="net-banner" id="netBanner" role="status" hidden data-i18n="net.offline"></div>
 
-    <!-- Главный экран -->
-    <section class="hero">
+    <main>
 
-        <div class="hero-badge">
-            ✦ НОВОЕ ПОКОЛЕНИЕ ЗВУКА
-        </div>
+        <!-- ГЛАВНАЯ -->
+        <section class="view active" id="view-home" data-view="home">
 
-        <h1>
-            ТВОЯ МУЗЫКА.<br>
-            <span>ТВОЁ ЗВУЧАНИЕ.</span>
-        </h1>
-
-        <p>
-            Обрабатывай музыку в новом качестве
-            прямо внутри Telegram.
-        </p>
-
-        <button class="primary-btn" id="startBtn">
-            <span>Открыть музыкальную лабораторию</span>
-            <span>→</span>
-        </button>
-
-    </section>
-
-
-    <!-- Демонстрация -->
-    <section class="demo-card">
-
-        <div class="section-label">
-            МУЗЫКАЛЬНАЯ ЛАБОРАТОРИЯ · АУДИОПЛЕЕР
-        </div>
-
-        <h2>Твоя музыка</h2>
-
-        <p>
-            Загрузи аудиофайл и слушай с эффектами прямо здесь.
-        </p>
-
-        <label class="upload-btn" for="audioFile">
-            <span>＋</span> Выбрать аудиофайл
-        </label>
-        <input class="file-input" id="audioFile" type="file" accept="audio/*">
-
-        <div class="track-panel" id="trackPanel" hidden>
-            <div class="track-info">
-                <span class="track-name" id="trackName">Трек не выбран</span>
-                <span class="track-status" id="trackStatus">Готово</span>
-            </div>
-
-            <div class="audio-visualizer" id="visualizer" aria-hidden="true">
-                <span></span><span></span><span></span><span></span>
-                <span></span><span></span><span></span><span></span>
-                <span></span><span></span><span></span><span></span>
-            </div>
-
-            <audio id="audioPlayer" preload="metadata"></audio>
-
-            <div class="player-row">
-                <button class="demo-btn play-btn" id="demoBtn" type="button" disabled>
-                    ▶ СЛУШАТЬ
-                </button>
-                <span class="time-label" id="timeLabel">0:00 / 0:00</span>
-            </div>
-            <input class="seek-control" id="seekBar" type="range" min="0" max="1000" value="0" aria-label="Позиция трека">
-
-            <div class="audio-controls">
-                <label class="range-control">
-                    <span>Громкость</span>
-                    <input id="volumeControl" type="range" min="0" max="1" step="0.01" value="0.9">
-                </label>
-
-                <label class="select-control">
-                    <span>Скорость</span>
-                    <select id="speedControl">
-                        <option value="0.75">0.75×</option>
-                        <option value="1" selected>1×</option>
-                        <option value="1.25">1.25×</option>
-                        <option value="1.5">1.5×</option>
-                    </select>
-                </label>
-
-                <button class="effect-btn" id="bassToggle" type="button" disabled>
-                    🔊 Усиление баса: ВЫКЛ
-                </button>
-                <button class="effect-btn" id="spatialToggle" type="button" disabled>
-                    🎧 Объёмный звук 8D: ВЫКЛ
+            <div class="hero">
+                <div class="hero-glow" aria-hidden="true"></div>
+                <div class="hero-badge" data-i18n="hero.badge"></div>
+                <h1>
+                    <span data-i18n="hero.line1"></span><br>
+                    <span class="accent" data-i18n="hero.line2"></span>
+                </h1>
+                <p data-i18n="hero.text"></p>
+                <button class="primary-btn" id="startBtn" type="button" data-go="search">
+                    <span class="play-dot"><svg class="ico"><use href="#i-search"/></svg></span>
+                    <span data-i18n="hero.cta"></span>
                 </button>
             </div>
-            <p class="privacy-note">Файл обрабатывается в браузере и не загружается на сервер.</p>
-        </div>
 
-    </section>
-
-
-    <!-- Возможности -->
-    <section class="features">
-
-        <div class="section-title">
-            Возможности VKMUSICX
-        </div>
-
-        <div class="feature-grid">
-
-            <div class="feature">
-                <div class="feature-icon">⑧</div>
-                <h3>ЗВУК 8D</h3>
-                <p>Объёмный звук</p>
-            </div>
-
-            <div class="feature">
-                <div class="feature-icon">〽</div>
-                <h3>УСИЛЕНИЕ БАСА</h3>
-                <p>Мощный бас</p>
-            </div>
-
-            <div class="feature">
-                <div class="feature-icon">⚡</div>
-                <h3>БЫСТРАЯ ОБРАБОТКА</h3>
-                <p>Быстрая обработка</p>
-            </div>
-
-            <div class="feature">
-                <div class="feature-icon">♬</div>
-                <h3>СОХРАНЕНИЕ</h3>
-                <p>Сохранение музыки</p>
-            </div>
-
-        </div>
-
-    </section>
-
-
-    <!-- Тарифы -->
-    <section class="pricing">
-
-        <div class="section-title">
-            Премиум-доступ
-        </div>
-
-
-        <!-- PRO -->
-        <div class="price-card">
-
-            <div class="plan-tag">
-                PRO
-            </div>
-
-            <div class="old-price">
-                ⭐149
-            </div>
-
-            <div class="price">
-                ⭐99
-                <small>/ 30 дней · автопродление</small>
-            </div>
-
-            <ul>
-                <li>✓ Объёмный звук 8D</li>
-                <li>✓ Усиление баса</li>
-                <li>✓ Сохранение музыки</li>
-                <li>✓ Быстрая обработка</li>
-            </ul>
-
-            <button
-                class="buy-btn"
-                data-plan="pro"
-                data-price="99"
-            >
-                Получить PRO
+            <button class="resume-card" id="resumeCard" type="button" hidden>
+                <span class="track-cover" id="resumeCover"></span>
+                <span class="resume-meta">
+                    <span class="resume-label" data-i18n="home.continue"></span>
+                    <span class="track-title" id="resumeTitle"></span>
+                    <span class="track-artist" id="resumeArtist"></span>
+                    <span class="resume-bar"><span id="resumeBar"></span></span>
+                </span>
+                <span class="resume-play"><svg class="ico"><use href="#i-play"/></svg></span>
             </button>
 
-        </div>
-
-
-        <!-- PREMIUM -->
-        <div class="price-card premium-card">
-
-            <div class="popular">
-                МАКСИМУМ ВОЗМОЖНОСТЕЙ
+            <div class="block" id="recentBlock" hidden>
+                <h2 data-i18n="home.recent"></h2>
+                <div class="shelf" id="recentShelf"></div>
             </div>
 
-            <div class="plan-tag">
-                PREMIUM
+            <div class="block">
+                <h2 data-i18n="home.new"></h2>
+                <div class="status" id="homeStatus" role="status"></div>
+                <ul class="track-list" id="homeList"></ul>
             </div>
 
-            <div class="old-price">
-                ⭐499
+        </section>
+
+
+        <!-- ПОИСК -->
+        <section class="view" id="view-search" data-view="search">
+
+            <h1 class="view-title" data-i18n="nav.search"></h1>
+
+            <form class="search-form" id="searchForm" role="search">
+                <svg class="search-icon ico"><use href="#i-search"/></svg>
+                <input
+                    class="search-input"
+                    id="searchInput"
+                    type="search"
+                    data-i18n-placeholder="search.placeholder"
+                    autocomplete="off"
+                    maxlength="100"
+                    enterkeyhint="search"
+                    data-i18n-aria="search.placeholder"
+                >
+                <button class="search-btn" type="submit" data-i18n="search.button"></button>
+            </form>
+
+            <div class="block">
+                <h2 id="searchTitle"></h2>
+                <div class="status" id="searchStatus" role="status" aria-live="polite"></div>
+                <ul class="track-list" id="searchList"></ul>
             </div>
 
-            <div class="price">
-                ⭐299
-                <small>/ 30 дней · автопродление</small>
+            <div class="request-box" id="requestBox" hidden>
+                <p id="requestText"></p>
+                <button class="request-btn" id="requestBtn" type="button" data-i18n="request.btn"></button>
+                <small class="request-quota" id="requestQuota"></small>
             </div>
 
-            <ul>
-                <li>✓ Всё из PRO</li>
-                <li>✓ Без ограничений</li>
-                <li>✓ Максимальное усиление баса</li>
-                <li>✓ Приоритет №1</li>
-                <li>✓ Эксклюзивные эффекты</li>
-            </ul>
-
-            <button
-                class="buy-btn premium-buy"
-                data-plan="premium"
-                data-price="299"
-            >
-                Получить PREMIUM
-            </button>
-
-        </div>
-
-    </section>
+        </section>
 
 
-    <!-- Профиль -->
-    <section class="user-card">
+        <!-- МОЯ МУЗЫКА -->
+        <section class="view" id="view-library" data-view="library">
 
-        <div class="user-avatar">
-            ♫
-        </div>
+            <h1 class="view-title" data-i18n="lib.title"></h1>
 
-        <div>
-
-            <div class="user-name" id="userName">
-                ПОЛЬЗОВАТЕЛЬ VKMUSICX
+            <div class="segments" role="tablist">
+                <button class="segment active" type="button" role="tab" data-seg="favorites" data-i18n="lib.fav"></button>
+                <button class="segment" type="button" role="tab" data-seg="playlists" data-i18n="lib.playlists"></button>
+                <button class="segment" type="button" role="tab" data-seg="downloads" data-i18n="lib.downloads"></button>
             </div>
 
-            <div class="user-status" id="userStatus">
-                БЕСПЛАТНЫЙ ТАРИФ
+            <!-- Избранное -->
+            <div class="seg-panel" id="seg-favorites">
+                <div class="status" id="favStatus" role="status"></div>
+                <ul class="track-list" id="favList"></ul>
             </div>
 
-            <button class="cancel-subscription-btn" id="cancelSubscriptionBtn" type="button" hidden>
-                Отключить автопродление
-            </button>
+            <!-- Плейлисты -->
+            <div class="seg-panel" id="seg-playlists" hidden>
 
-        </div>
+                <div class="lock-card" id="plLocked" hidden>
+                    <svg class="ico lock-ico"><use href="#i-lock"/></svg>
+                    <h3 data-i18n="lock.playlists.title"></h3>
+                    <p data-i18n="lock.playlists.text"></p>
+                    <p class="kept" id="plKept" data-i18n="pl.kept" hidden></p>
+                    <button class="primary-btn small" type="button" data-go="premium" data-i18n="lock.btn"></button>
+                </div>
 
-    </section>
+                <div id="plHome" hidden>
+                    <button class="new-pl-btn" id="plNewBtn" type="button" data-i18n="pl.new"></button>
+                    <div class="status" id="plStatus" role="status"></div>
+                    <ul class="pl-list" id="plList"></ul>
+                </div>
+
+                <div id="plDetail" hidden>
+                    <div class="pl-head">
+                        <button class="icon-btn" id="plBack" type="button" data-i18n-aria="aria.back"><svg class="ico"><use href="#i-left"/></svg></button>
+                        <div class="pl-title-wrap">
+                            <div class="pl-title" id="plTitle"></div>
+                            <div class="pl-sub" id="plSub"></div>
+                        </div>
+                        <button class="icon-btn" id="plRename" type="button" data-i18n-aria="pl.rename"><svg class="ico"><use href="#i-edit"/></svg></button>
+                        <button class="icon-btn danger" id="plDelete" type="button" data-i18n-aria="pl.delete"><svg class="ico"><use href="#i-trash"/></svg></button>
+                    </div>
+                    <button class="primary-btn small" id="plPlay" type="button">
+                        <span class="play-dot"><svg class="ico"><use href="#i-play"/></svg></span>
+                        <span data-i18n="pl.playall"></span>
+                    </button>
+                    <div class="status" id="plTracksStatus" role="status"></div>
+                    <ul class="track-list" id="plTracks"></ul>
+                </div>
+
+            </div>
+
+            <!-- Загрузки -->
+            <div class="seg-panel" id="seg-downloads" hidden>
+
+                <div class="lock-card" id="dlLocked" hidden>
+                    <svg class="ico lock-ico"><use href="#i-lock"/></svg>
+                    <h3 data-i18n="lock.downloads.title"></h3>
+                    <p data-i18n="lock.downloads.text"></p>
+                    <button class="primary-btn small" type="button" data-go="premium" data-i18n="lock.btn"></button>
+                </div>
+
+                <div id="dlHome" hidden>
+                    <div class="status warn" id="dlExpired" data-i18n="dl.expired" hidden></div>
+                    <div class="status" id="dlStorage"></div>
+                    <div class="status" id="dlEmpty" data-i18n="dl.empty"></div>
+                    <ul class="track-list" id="dlList"></ul>
+                    <button class="ghost-btn danger" id="dlClear" type="button" data-i18n="dl.clear" hidden></button>
+                </div>
+
+            </div>
+
+            <!-- Свой файл -->
+            <div class="own-file">
+                <h2 data-i18n="lib.own"></h2>
+                <p data-i18n="lib.own.hint"></p>
+                <label class="upload-btn" for="audioFile" data-i18n="lib.own.btn"></label>
+                <input class="file-input" id="audioFile" type="file" accept="audio/*">
+            </div>
+
+        </section>
 
 
-    <footer>
-        © 2026 VKMUSICX
-    </footer>
+        <!-- PREMIUM И ПРОФИЛЬ -->
+        <section class="view" id="view-premium" data-view="premium">
 
+            <section class="user-card" id="profile">
+                <div class="user-avatar" id="userAvatar">♫</div>
+                <div class="user-info">
+                    <div class="user-name" id="userName"></div>
+                    <div class="user-status" id="userStatus"></div>
+                    <div class="user-usage" id="userUsage"></div>
+                    <button class="cancel-subscription-btn" id="cancelSubscriptionBtn" type="button" data-i18n="cancel.btn" hidden></button>
+                </div>
+            </section>
+
+            <div class="block">
+                <h2 data-i18n="lang.title"></h2>
+                <div class="lang-options" id="langOptions"></div>
+            </div>
+
+            <section class="pricing" id="plans">
+
+                <div class="section-title" data-i18n="price.title"></div>
+
+                <!-- PRO -->
+                <div class="price-card">
+                    <div class="plan-head">
+                        <div class="plan-tag">PRO</div>
+                        <div class="old-price">⭐149</div>
+                    </div>
+                    <div class="price"><span class="star">⭐</span>99 <small data-i18n="price.period"></small></div>
+                    <ul>
+                        <li data-i18n="plan.pro.b1"></li>
+                        <li data-i18n="plan.pro.b2"></li>
+                        <li data-i18n="plan.pro.b3"></li>
+                    </ul>
+                    <button class="buy-btn" data-plan="pro" data-price="99" data-i18n="plan.pro.btn"></button>
+                    <p class="plan-note" data-i18n-html="plan.pro.note"></p>
+                </div>
+
+                <!-- PREMIUM -->
+                <div class="price-card premium-card">
+                    <div class="popular" data-i18n="plan.premium.badge"></div>
+                    <div class="plan-head">
+                        <div class="plan-tag">PREMIUM</div>
+                        <div class="old-price">⭐499</div>
+                    </div>
+                    <div class="price"><span class="star">⭐</span>299 <small data-i18n="price.period"></small></div>
+                    <ul>
+                        <li data-i18n="plan.premium.b1"></li>
+                        <li data-i18n="plan.premium.b2"></li>
+                        <li data-i18n="plan.premium.b3"></li>
+                        <li data-i18n="plan.premium.b4"></li>
+                        <li data-i18n="plan.premium.b5"></li>
+                    </ul>
+                    <button class="buy-btn premium-buy" data-plan="premium" data-price="299" data-i18n="plan.premium.btn"></button>
+
+                    <div class="perk-note">
+                        <div class="perk-title" data-i18n="perk.title"></div>
+                        <div class="perk"><span class="perk-icon"><svg class="ico"><use href="#i-download"/></svg></span><span class="perk-text" data-i18n-html="perk.dl"></span></div>
+                        <div class="perk"><span class="perk-icon"><svg class="ico"><use href="#i-folder"/></svg></span><span class="perk-text" data-i18n-html="perk.pl"></span></div>
+                        <div class="perk"><span class="perk-icon"><svg class="ico"><use href="#i-star"/></svg></span><span class="perk-text" data-i18n-html="perk.fx"></span></div>
+                        <div class="perk"><span class="perk-icon"><svg class="ico"><use href="#i-plus"/></svg></span><span class="perk-text" data-i18n-html="perk.req"></span></div>
+                        <div class="perk"><span class="perk-icon"><svg class="ico"><use href="#i-heart-fill"/></svg></span><span class="perk-text" data-i18n-html="perk.early"></span></div>
+                        <p class="perk-foot" data-i18n="perk.foot"></p>
+                    </div>
+                </div>
+
+            </section>
+
+            <section class="features" id="effects">
+                <div class="section-title" data-i18n="features.title"></div>
+                <div class="feature-grid">
+                    <div class="feature"><div class="feature-icon fi-purple">8D</div><div><h3 data-i18n="feat.8d.t"></h3><p data-i18n="feat.8d.s"></p></div></div>
+                    <div class="feature"><div class="feature-icon fi-green">♪</div><div><h3 data-i18n="feat.bass.t"></h3><p data-i18n="feat.bass.s"></p></div></div>
+                    <div class="feature"><div class="feature-icon fi-blue">×</div><div><h3 data-i18n="feat.speed.t"></h3><p data-i18n="feat.speed.s"></p></div></div>
+                    <div class="feature"><div class="feature-icon fi-pink"><svg class="ico"><use href="#i-download"/></svg></div><div><h3 data-i18n="feat.offline.t"></h3><p data-i18n="feat.offline.s"></p></div></div>
+                </div>
+            </section>
+
+            <footer>© 2026 VKMUSICX</footer>
+
+        </section>
+
+    </main>
 </div>
 
 
-<!-- JavaScript -->
+<!-- Мини-плеер -->
+<div class="mini-player" id="miniPlayer" hidden>
+    <button class="mini-body" id="miniOpen" type="button" data-i18n-aria="aria.open_player">
+        <span class="track-cover" id="miniCover"></span>
+        <span class="mini-meta">
+            <span class="mini-name" id="miniName"></span>
+            <span class="mini-artist" id="miniArtist"></span>
+        </span>
+    </button>
+    <button class="mini-toggle" id="miniToggle" type="button" data-i18n-aria="aria.play"><svg class="ico"><use href="#i-play"/></svg></button>
+    <div class="mini-progress"><div class="mini-progress-bar" id="miniProgress"></div></div>
+</div>
+
+<!-- Нижняя навигация -->
+<nav class="bottom-nav" id="bottomNav">
+    <button class="nav-btn active" type="button" data-go="home"><svg class="ico"><use href="#i-home"/></svg><span data-i18n="nav.home"></span></button>
+    <button class="nav-btn" type="button" data-go="search"><svg class="ico"><use href="#i-search"/></svg><span data-i18n="nav.search"></span></button>
+    <button class="nav-btn" type="button" data-go="library"><svg class="ico"><use href="#i-library"/></svg><span data-i18n="nav.library"></span></button>
+    <button class="nav-btn" type="button" data-go="premium"><svg class="ico"><use href="#i-star"/></svg><span data-i18n="nav.premium"></span></button>
+</nav>
+
+
+<!-- Плеер на весь экран -->
+<div class="np" id="nowPlaying" hidden role="dialog" aria-modal="true">
+    <div class="np-bg" id="npBg"></div>
+
+    <header class="np-top">
+        <button class="icon-btn" id="npCollapse" type="button" data-i18n-aria="aria.collapse"><svg class="ico"><use href="#i-down"/></svg></button>
+        <div class="np-top-title" data-i18n="np.title"></div>
+        <button class="icon-btn" id="npMore" type="button" data-i18n-aria="aria.more"><svg class="ico"><use href="#i-more"/></svg></button>
+    </header>
+
+    <div class="np-scroll">
+
+        <div class="np-cover" id="npCover">
+            <img id="npCoverImg" alt="" hidden>
+            <div class="np-cover-fallback" id="npCoverFallback">
+                <div class="audio-visualizer" id="visualizer" aria-hidden="true">
+                    <span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="np-title-row">
+            <div class="np-info">
+                <div class="np-title" id="npTitle"></div>
+                <div class="np-artist" id="npArtist"></div>
+            </div>
+            <button class="icon-btn big" id="npFav" type="button" aria-pressed="false" data-i18n-aria="aria.favorite"><svg class="ico"><use href="#i-heart"/></svg></button>
+            <button class="icon-btn big" id="npDownload" type="button" data-i18n-aria="aria.download"><svg class="ico"><use href="#i-download"/></svg></button>
+        </div>
+
+        <div class="np-status" id="npStatus"></div>
+
+        <input class="seek" id="seekBar" type="range" min="0" max="1000" value="0" data-i18n-aria="aria.seek">
+        <div class="np-times"><span id="timeCur">0:00</span><span id="timeTotal">0:00</span></div>
+
+        <div class="np-controls">
+            <button class="icon-btn" id="btnShuffle" type="button" aria-pressed="false" data-i18n-aria="aria.shuffle"><svg class="ico"><use href="#i-shuffle"/></svg></button>
+            <button class="icon-btn big" id="btnPrev" type="button" data-i18n-aria="aria.prev"><svg class="ico"><use href="#i-prev"/></svg></button>
+            <button class="play-fab" id="btnPlay" type="button" data-i18n-aria="aria.play" disabled><svg class="ico"><use href="#i-play"/></svg></button>
+            <button class="icon-btn big" id="btnNext" type="button" data-i18n-aria="aria.next"><svg class="ico"><use href="#i-next"/></svg></button>
+            <button class="icon-btn" id="btnRepeat" type="button" aria-pressed="false" data-i18n-aria="aria.repeat"><svg class="ico"><use href="#i-repeat"/></svg><span class="repeat-one" id="repeatOne" hidden>1</span></button>
+        </div>
+
+        <div class="np-sliders">
+            <label class="slider-box">
+                <span data-i18n="np.volume"></span>
+                <input id="volumeControl" type="range" min="0" max="1" step="0.01" value="0.9">
+            </label>
+            <label class="slider-box">
+                <span data-i18n="np.speed"></span>
+                <select id="speedControl">
+                    <option value="0.75">0.75×</option>
+                    <option value="1" selected>1×</option>
+                    <option value="1.25">1.25×</option>
+                    <option value="1.5">1.5×</option>
+                </select>
+            </label>
+        </div>
+
+        <div class="np-fx-title" data-i18n="np.effects"></div>
+        <div class="fx-grid">
+            <button class="fx-btn" type="button" data-fx="bass" aria-pressed="false"><span data-i18n="fx.bass"></span></button>
+            <button class="fx-btn" type="button" data-fx="s8d" aria-pressed="false"><span data-i18n="fx.8d"></span></button>
+            <button class="fx-btn premium-fx" type="button" data-fx="maxbass" aria-pressed="false"><span data-i18n="fx.maxbass"></span><svg class="ico lock"><use href="#i-lock"/></svg></button>
+            <button class="fx-btn premium-fx" type="button" data-fx="reverb" aria-pressed="false"><span data-i18n="fx.reverb"></span><svg class="ico lock"><use href="#i-lock"/></svg></button>
+        </div>
+
+        <p class="np-note" id="npNote"></p>
+    </div>
+</div>
+
+
+<!-- Нижняя шторка -->
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head" id="sheetHead"></div>
+    <div class="sheet-body" id="sheetBody"></div>
+</div>
+
+<div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+
+<audio id="audioPlayer" preload="metadata" crossorigin="anonymous"></audio>
+
+<script src="i18n.js"></script>
+<script src="offline.js"></script>
 <script src="app.js"></script>
 
 </body>

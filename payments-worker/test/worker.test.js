@@ -40,7 +40,7 @@ function jsonRequest(path, body, headers = {}) {
   });
 }
 
-function makeDb({ first = async () => null, run = async () => ({ meta: { changes: 1 } }), batch = async () => [] } = {}) {
+function makeDb({ first = async () => null, run = async () => ({ meta: { changes: 1 } }), batch = async () => [], all = async () => ({ results: [] }) } = {}) {
   const calls = [];
   const db = {
     calls,
@@ -51,6 +51,7 @@ function makeDb({ first = async () => null, run = async () => ({ meta: { changes
         bind(...values) { this.values = values; return this; },
         async first() { calls.push({ kind: "first", sql: this.sql, values: this.values }); return first(this.sql, this.values); },
         async run() { calls.push({ kind: "run", sql: this.sql, values: this.values }); return run(this.sql, this.values); },
+        async all() { calls.push({ kind: "all", sql: this.sql, values: this.values }); return all(this.sql, this.values); },
       };
       return statement;
     },
@@ -181,4 +182,216 @@ test("a duplicate successful-payment charge cannot activate a second time", asyn
   assert.equal(response.status, 200);
   assert.equal(await response.text(), "ok");
   assert.equal(db.calls.filter(call => call.kind === "batch").length, 1);
+});
+
+// ---------- Музыкальная библиотека ----------
+
+async function webhookRequest(update, env) {
+  return worker.fetch(jsonRequest("/telegram/webhook", update, {
+    "X-Telegram-Bot-Api-Secret-Token": await webhookSecret(),
+  }), env);
+}
+
+test("search requires valid Mini App initData and never touches the database without it", async () => {
+  const db = makeDb({ all: async () => { throw new Error("DB must not be queried"); } });
+  const response = await worker.fetch(jsonRequest("/api/search", { initData: "invalid", query: "abc" }), { DB: db, BOT_TOKEN });
+  assert.equal(response.status, 401);
+  assert.equal(db.calls.length, 0);
+});
+
+test("search matches every word, escapes wildcards, and never leaks stream links", async () => {
+  const db = makeDb({
+    all: async () => ({ results: [{ id: 7, title: "Дорога", performer: "Ёлка", duration: 201 }] }),
+  });
+  const response = await worker.fetch(jsonRequest("/api/search", {
+    initData: await signedInitData(),
+    query: "  ЕЛКА  100%_дорога ",
+  }), { DB: db, BOT_TOKEN });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.tracks.length, 1);
+  assert.equal(body.tracks[0].title, "Дорога");
+  assert.equal(body.tracks[0].streamUrl, undefined, "stream links are issued only by /api/play so the daily limit cannot be bypassed");
+  assert.equal(body.tracks[0].coverUrl, null);
+  assert.equal(JSON.stringify(body).includes(BOT_TOKEN), false);
+
+  const [call] = db.calls.filter(item => item.kind === "all");
+  assert.equal((call.sql.match(/search_text LIKE/g) || []).length, 2);
+  assert.deepEqual(call.values.slice(0, 2), ["%елка%", "%100\\%\\_дорога%"]);
+  assert.equal(call.values[2], 30);
+});
+
+test("an empty search returns the newest tracks", async () => {
+  const db = makeDb({ all: async () => ({ results: [] }) });
+  const response = await worker.fetch(jsonRequest("/api/search", { initData: await signedInitData(), query: "" }), { DB: db, BOT_TOKEN });
+  assert.equal(response.status, 200);
+  const [call] = db.calls.filter(item => item.kind === "all");
+  assert.match(call.sql, /ORDER BY added_at DESC/);
+  assert.doesNotMatch(call.sql, /LIKE/);
+});
+
+test("stream proxies Telegram audio with Range support and rejects bad tokens", async t => {
+  const db = makeDb({
+    all: async () => ({ results: [{ id: 5, title: "T", performer: "", duration: 10 }] }),
+    first: async sql => sql.includes("FROM tracks WHERE id") ? { file_id: "FILE1", mime_type: "audio/mpeg" } : null,
+  });
+  const env = { DB: db, BOT_TOKEN };
+  const play = await worker.fetch(jsonRequest("/api/play", { initData: await signedInitData(), trackId: 5 }), env);
+  assert.equal(play.status, 200);
+  const { streamUrl, remaining } = await play.json();
+  assert.equal(remaining, 19);
+  assert.match(streamUrl, /^https:\/\/worker\.test\/api\/stream\?id=5&t=\d+\./);
+
+  const seen = [];
+  const previous = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    seen.push({ url: String(input), range: init.headers?.Range });
+    if (String(input).endsWith("/getFile")) {
+      return new Response(JSON.stringify({ ok: true, result: { file_path: "music/file_1.mp3" } }), { status: 200 });
+    }
+    return new Response("abc", { status: 206, headers: { "Content-Range": "bytes 0-2/10", "Content-Length": "3" } });
+  };
+  t.after(() => { globalThis.fetch = previous; });
+
+  const ok = await worker.fetch(new Request(streamUrl, { headers: { Range: "bytes=0-2", Origin: "https://app.test" } }), env);
+  assert.equal(ok.status, 206);
+  assert.equal(ok.headers.get("Content-Type"), "audio/mpeg");
+  assert.equal(ok.headers.get("Content-Range"), "bytes 0-2/10");
+  assert.equal(ok.headers.get("Access-Control-Allow-Origin"), "https://app.test");
+  assert.equal(await ok.text(), "abc");
+  const download = seen.find(item => item.url.includes("/file/bot"));
+  assert.equal(download.range, "bytes=0-2");
+  assert.ok(download.url.endsWith("/music/file_1.mp3"));
+
+  const tampered = new URL(streamUrl);
+  tampered.searchParams.set("id", "6");
+  assert.equal((await worker.fetch(new Request(tampered), env)).status, 403);
+  assert.equal((await worker.fetch(new Request("https://worker.test/api/stream?id=5&t=1.bad"), env)).status, 403);
+});
+
+test("a track request is stored once and forwarded to the administrators", async t => {
+  const stored = [];
+  const db = makeDb({
+    first: async (sql, values) => {
+      if (sql.includes("norm_query = ?")) return stored.includes(values[1]) ? { id: 1 } : null;
+      if (sql.includes("COUNT(*)")) return { total: 0 };
+      return null;
+    },
+    run: async (sql, values) => {
+      if (sql.startsWith("INSERT INTO music_requests")) { stored.push(values[2]); return { meta: { changes: 1, last_row_id: 1 } }; }
+      return { meta: { changes: 1 } };
+    },
+  });
+  const messages = [];
+  mockTelegram(t, async (method, payload) => { messages.push({ method, payload }); return {}; });
+  const env = { DB: db, BOT_TOKEN, ADMIN_IDS: "111, 222" };
+
+  const first = await worker.fetch(jsonRequest("/api/request", { initData: await signedInitData(), query: "  Ёлка   Дорога " }), env);
+  assert.deepEqual(await first.json(), { ok: true, id: 1, duplicate: false });
+  assert.deepEqual(stored, ["елка дорога"]);
+  assert.deepEqual(messages.map(m => m.payload.chat_id).sort(), [111, 222]);
+  assert.match(messages[0].payload.text, /Ёлка Дорога/);
+
+  const second = await worker.fetch(jsonRequest("/api/request", { initData: await signedInitData(), query: "елка дорога" }), env);
+  assert.equal((await second.json()).duplicate, true);
+  assert.equal(messages.length, 2);
+});
+
+test("track requests reject empty text and enforce the daily limit", async t => {
+  mockTelegram(t, async () => ({}));
+  const initData = await signedInitData();
+  const empty = await worker.fetch(jsonRequest("/api/request", { initData, query: " " }), { DB: makeDb(), BOT_TOKEN });
+  assert.equal(empty.status, 400);
+
+  const limited = makeDb({ first: async sql => sql.includes("COUNT(*)") ? { total: 10 } : null });
+  const response = await worker.fetch(jsonRequest("/api/request", { initData, query: "some song" }), { DB: limited, BOT_TOKEN });
+  assert.equal(response.status, 429);
+  assert.equal(limited.calls.some(call => call.sql.startsWith("INSERT INTO music_requests")), false);
+});
+
+test("channel audio posts are indexed and fulfil matching open requests", async t => {
+  const db = makeDb({
+    run: async sql => sql.startsWith("INSERT OR IGNORE INTO tracks") ? { meta: { changes: 1, last_row_id: 42 } } : { meta: { changes: 1 } },
+    all: async () => ({ results: [
+      { id: 3, tg_user_id: "555", query: "Ёлка Дорога", norm_query: "елка дорога" },
+      { id: 4, tg_user_id: "666", query: "other song", norm_query: "other song" },
+    ] }),
+  });
+  const sent = [];
+  mockTelegram(t, async (method, payload) => { sent.push({ method, payload }); return {}; });
+
+  const response = await webhookRequest({
+    update_id: 1,
+    channel_post: {
+      message_id: 9, chat: { id: -1001, type: "channel" },
+      audio: { file_id: "F", file_unique_id: "U", title: "Дорога", performer: "Ёлка", duration: 200, mime_type: "audio/mpeg", file_size: 1000 },
+    },
+  }, { DB: db, BOT_TOKEN, CHANNEL_ID: "-1001" });
+  assert.equal(response.status, 200);
+
+  const insert = db.calls.find(call => call.sql?.startsWith("INSERT OR IGNORE INTO tracks"));
+  assert.equal(insert.values[0], "U");
+  assert.equal(insert.values[7], "елка дорога");
+  assert.equal(db.calls.filter(call => call.sql?.startsWith("UPDATE music_requests")).length, 1);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].payload.chat_id, 555);
+  assert.match(sent[0].payload.text, /Ёлка — Дорога/);
+});
+
+test("audio posted in a different channel is not indexed", async t => {
+  const db = makeDb();
+  mockTelegram(t, async () => ({}));
+  await webhookRequest({
+    update_id: 2,
+    channel_post: { message_id: 1, chat: { id: -999, type: "channel" }, audio: { file_id: "F", file_unique_id: "U", title: "x" } },
+  }, { DB: db, BOT_TOKEN, CHANNEL_ID: "-1001" });
+  assert.equal(db.calls.some(call => call.sql?.startsWith("INSERT OR IGNORE INTO tracks")), false);
+});
+
+test("an administrator's private audio is published to the channel and indexed; a regular user's audio is never published directly", async t => {
+  const db = makeDb({
+    run: async sql => sql.startsWith("INSERT OR IGNORE INTO tracks") ? { meta: { changes: 1, last_row_id: 8 } } : { meta: { changes: 1 } },
+  });
+  const sent = [];
+  mockTelegram(t, async (method, payload) => {
+    sent.push({ method, payload });
+    if (method === "sendAudio") return { message_id: 77, chat: { id: -1001 }, audio: { file_id: "NEW", file_unique_id: "U1", title: "Song", performer: "Band", duration: 5 } };
+    return {};
+  });
+  const env = { DB: db, BOT_TOKEN, CHANNEL_ID: "-1001", ADMIN_IDS: "12345" };
+  const audioMessage = userId => ({
+    update_id: userId,
+    message: { from: { id: userId }, chat: { id: userId, type: "private" }, audio: { file_id: "OLD", file_unique_id: "U1" } },
+  });
+
+  await webhookRequest(audioMessage(12345), env);
+  const upload = sent.find(item => item.method === "sendAudio");
+  assert.equal(upload.payload.chat_id, "-1001");
+  assert.equal(upload.payload.audio, "OLD");
+  assert.ok(db.calls.some(call => call.sql?.startsWith("INSERT OR IGNORE INTO tracks")));
+  assert.match(sent.at(-1).payload.text, /Band — Song/);
+
+  // Обычный пользователь не может опубликовать трек сам: только заявка администратору.
+  sent.length = 0;
+  db.calls.length = 0;
+  await webhookRequest(audioMessage(999), env);
+  assert.equal(sent.some(item => item.method === "sendAudio" && item.payload.chat_id === "-1001"), false);
+  assert.equal(db.calls.some(call => call.sql?.startsWith("INSERT OR IGNORE INTO tracks")), false);
+});
+
+test("the webhook subscribes to channel posts so the library can be indexed", async t => {
+  let payload;
+  mockTelegram(t, async (method, body) => {
+    if (method === "setWebhook") payload = body;
+    return { url: "", pending_update_count: 0 };
+  });
+  const response = await worker.fetch(new Request("https://worker.test/_admin/set-webhook", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${BOT_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ confirm: true }),
+  }), { DB: makeDb(), BOT_TOKEN });
+  assert.equal(response.status, 200);
+  assert.ok(payload.allowed_updates.includes("channel_post"));
+  assert.ok(payload.allowed_updates.includes("pre_checkout_query"));
+  assert.ok(payload.allowed_updates.includes("callback_query"), "кнопки «Одобрить/Отклонить» требуют callback_query");
 });

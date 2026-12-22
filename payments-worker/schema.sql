@@ -43,3 +43,103 @@ CREATE TABLE IF NOT EXISTS webhook_updates (
   update_id INTEGER PRIMARY KEY,
   processed_at INTEGER NOT NULL
 );
+
+-- Музыкальная библиотека: каждый аудиопост канала индексируется ботом.
+CREATE TABLE IF NOT EXISTS tracks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  file_unique_id TEXT NOT NULL UNIQUE,
+  file_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  performer TEXT NOT NULL DEFAULT '',
+  duration INTEGER NOT NULL DEFAULT 0,
+  file_size INTEGER,
+  mime_type TEXT,
+  search_text TEXT NOT NULL,
+  channel_id TEXT,
+  message_id INTEGER,
+  added_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tracks_added ON tracks (added_at DESC, id DESC);
+
+-- Обложки треков (миниатюра аудио из Telegram). Отдельная таблица, чтобы схему можно было
+-- безопасно применять повторно поверх уже существующей базы.
+CREATE TABLE IF NOT EXISTS track_covers (
+  track_id INTEGER PRIMARY KEY,
+  thumb_file_id TEXT NOT NULL
+);
+
+-- Избранное пользователя.
+CREATE TABLE IF NOT EXISTS favorites (
+  tg_user_id TEXT NOT NULL,
+  track_id INTEGER NOT NULL,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (tg_user_id, track_id)
+);
+CREATE INDEX IF NOT EXISTS idx_favorites_user_added ON favorites (tg_user_id, added_at DESC);
+
+-- Плейлисты (тариф PREMIUM).
+CREATE TABLE IF NOT EXISTS playlists (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tg_user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_playlists_user ON playlists (tg_user_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS playlist_tracks (
+  playlist_id INTEGER NOT NULL,
+  track_id INTEGER NOT NULL,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (playlist_id, track_id)
+);
+
+-- Язык интерфейса и бота (ru / en / uz).
+CREATE TABLE IF NOT EXISTS user_settings (
+  tg_user_id TEXT PRIMARY KEY,
+  lang TEXT NOT NULL CHECK (lang IN ('ru', 'en', 'uz')),
+  updated_at INTEGER NOT NULL
+);
+
+-- Учёт прослушиваний для дневного лимита бесплатного тарифа (day = дни от эпохи, UTC).
+CREATE TABLE IF NOT EXISTS play_log (
+  tg_user_id TEXT NOT NULL,
+  day INTEGER NOT NULL,
+  track_id INTEGER NOT NULL,
+  PRIMARY KEY (tg_user_id, day, track_id)
+);
+CREATE INDEX IF NOT EXISTS idx_play_log_day ON play_log (day);
+
+-- Запросы пользователей на треки, которых ещё нет в библиотеке.
+CREATE TABLE IF NOT EXISTS music_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tg_user_id TEXT NOT NULL,
+  query TEXT NOT NULL,
+  norm_query TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
+  track_id INTEGER,
+  created_at INTEGER NOT NULL,
+  fulfilled_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_requests_user_created ON music_requests (tg_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_requests_status ON music_requests (status, id DESC);
+
+-- Аудио, присланное пользователями боту: ждёт решения администратора.
+-- status: pending → approved (трек опубликован в канале и добавлен в каталог) или rejected.
+CREATE TABLE IF NOT EXISTS audio_submissions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tg_user_id TEXT NOT NULL,
+  chat_id TEXT NOT NULL,
+  file_id TEXT NOT NULL,
+  file_unique_id TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  performer TEXT NOT NULL DEFAULT '',
+  duration INTEGER NOT NULL DEFAULT 0,
+  file_size INTEGER,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  track_id INTEGER,
+  decided_by TEXT,
+  created_at INTEGER NOT NULL,
+  decided_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_submissions_user_created ON audio_submissions (tg_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_submissions_unique ON audio_submissions (file_unique_id, status);
