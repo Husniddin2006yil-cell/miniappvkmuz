@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --no-warnings --test test/worker.test.js test/integration.test.js test/submissions.test.js test/migration.test.js test/legacy-migration.test.js test/i18n.test.js",
+    "test:e2e": "node --no-warnings e2e/app.e2e.mjs",
+    "test:all": "npm test && npm run test:e2e"
   }
 }

@@ -36,12 +36,12 @@ jobs:
         run: |
           node --check app.js
           node --check payments-worker/worker.js
-          node --check payments-worker/music.js
+          node --check payments-worker/texts.js
 
       - name: Prepare frontend-only Pages artifact
         run: |
           mkdir -p dist
-          cp index.html app.js style.css dist/
+          cp index.html app.js style.css i18n.js offline.js sw.js dist/
 
       - name: Check Cloudflare credentials are configured
         id: credentials

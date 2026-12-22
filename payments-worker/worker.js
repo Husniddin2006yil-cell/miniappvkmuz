@@ -1,4 +1,4 @@
-import { handleMusicApi, handleMusicUpdate } from "./music.js";
+import { LANGS, LOCALES, normalizeLang, botText as tr } from "./texts.js";
 
 const PLANS = {
   pro: { name: "PRO", stars: 99 },
@@ -7,18 +7,42 @@ const PLANS = {
 const SUBSCRIPTION_PERIOD = 2_592_000; // Telegram requires 30 days for bot subscriptions.
 const INIT_DATA_MAX_AGE = 21_600;
 const PAYMENT_BOT_API = "https://api.telegram.org/bot";
-const TERMS_TEXT = [
-  "VKMuzPremium — условия цифровой подписки.",
-  "PRO: ⭐99 за 30 дней. PREMIUM: ⭐299 за 30 дней.",
-  "Подписка в Telegram Stars автоматически продлевается каждые 30 дней. Чтобы отключить следующие списания, отправьте /cancel; доступ сохранится до конца оплаченного периода.",
-  "Доступ включается только после подтверждения оплаты Telegram. Поддержка: @Husnijan_Axi или команда /paysupport."
-].join("\n\n");
-const SUPPORT_TEXT = "Поддержка VKMuzPremium: @Husnijan_Axi. Укажите проблему и сведения о платеже; никогда не отправляйте токен бота или платёжные данные.";
+const TELEGRAM_FILE_API = "https://api.telegram.org/file/bot";
 
-function invoiceErrorMessage(error) {
-  const message = String(error?.message || "");
-  if (message.startsWith("У вас уже действует ") || message.startsWith("Слишком много запросов") || message === "Неизвестный тариф.") return message;
-  return "Не удалось создать счёт. Попробуйте позже или напишите /paysupport.";
+// Что доступно на каждом тарифе. null = без ограничений.
+const LIMITS = {
+  free: { dailyPlays: 20, dailyRequests: 3, favorites: 20, playlists: 0, playlistTracks: 0, downloads: false },
+  pro: { dailyPlays: null, dailyRequests: 10, favorites: 100, playlists: 0, playlistTracks: 0, downloads: false },
+  premium: { dailyPlays: null, dailyRequests: 30, favorites: 1000, playlists: 50, playlistTracks: 500, downloads: true },
+};
+
+const STREAM_TOKEN_TTL = 21_600;
+const SEARCH_LIMIT = 30;
+const FILE_PATH_TTL_MS = 30 * 60 * 1000;
+const MAX_IDS_PER_REQUEST = 40;
+const filePathCache = new Map();
+
+class UserError extends Error {
+  constructor(message, status = 400, code = "error") {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function limitsFor(env, plan) {
+  const limits = { ...(LIMITS[plan] || LIMITS.free) };
+  if (plan === "free") {
+    const configured = Number(env.FREE_DAILY_PLAYS);
+    if (env.FREE_DAILY_PLAYS !== undefined && env.FREE_DAILY_PLAYS !== "" && Number.isInteger(configured) && configured >= 0) {
+      limits.dailyPlays = configured;
+    }
+  }
+  return limits;
+}
+
+function formatDate(lang, seconds) {
+  return new Date(Number(seconds) * 1000).toLocaleDateString(LOCALES[lang] || LOCALES.ru);
 }
 
 function corsHeaders(request) {
@@ -26,7 +50,7 @@ function corsHeaders(request) {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Range",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
   };
@@ -54,6 +78,12 @@ function toHex(buffer) {
   return Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function toBase64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
+}
+
 async function signHmac(keyBytes, data) {
   const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data)));
@@ -72,7 +102,7 @@ async function verifyInitData(initData, botToken) {
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
 
-  const secret = await signHmac(new TextEncoder().encode(botToken), "WebAppData");
+  const secret = await signHmac(new TextEncoder().encode("WebAppData"), botToken);
   const expectedHash = toHex(await signHmac(secret, checkString));
   if (!safeEqual(expectedHash.toLowerCase(), receivedHash.toLowerCase())) return null;
 
@@ -101,22 +131,51 @@ async function telegramApi(env, method, body = {}) {
   return result.result;
 }
 
-async function createInvoice(env, userId, planKey) {
+// ==========================================
+// ЯЗЫК ПОЛЬЗОВАТЕЛЯ
+// ==========================================
+
+async function getUserLang(env, userId, hint) {
+  try {
+    const row = await env.DB.prepare("SELECT lang FROM user_settings WHERE tg_user_id = ?").bind(String(userId)).first();
+    if (LANGS.includes(row?.lang)) return row.lang;
+  } catch (error) {
+    console.error("Could not read language", error?.message);
+  }
+  return normalizeLang(hint);
+}
+
+async function saveUserLang(env, userId, lang, overwrite) {
+  const sql = overwrite
+    ? "INSERT INTO user_settings (tg_user_id, lang, updated_at) VALUES (?, ?, ?) ON CONFLICT(tg_user_id) DO UPDATE SET lang = excluded.lang, updated_at = excluded.updated_at"
+    : "INSERT OR IGNORE INTO user_settings (tg_user_id, lang, updated_at) VALUES (?, ?, ?)";
+  await env.DB.prepare(sql).bind(String(userId), lang, Math.floor(Date.now() / 1000)).run();
+}
+
+// ==========================================
+// ПЛАТЕЖИ И ПОДПИСКИ
+// ==========================================
+
+async function createInvoice(env, userId, planKey, lang) {
   const plan = PLANS[planKey];
-  if (!plan) throw new Error("Неизвестный тариф.");
+  if (!plan) throw new UserError(tr(lang, "invoice.unknown"), 409, "invoice");
 
   const now = Math.floor(Date.now() / 1000);
   const current = await env.DB.prepare(
     "SELECT plan, status, expires_at, auto_renew FROM subscriptions WHERE tg_user_id = ?"
   ).bind(userId).first();
   if (current && current.status === "active" && Number(current.expires_at) > now) {
-    throw new Error(`У вас уже действует подписка ${String(current.plan).toUpperCase()} до ${new Date(Number(current.expires_at) * 1000).toLocaleDateString("ru-RU")}.`);
+    throw new UserError(
+      tr(lang, "invoice.existing", { plan: String(current.plan).toUpperCase(), date: formatDate(lang, current.expires_at) }),
+      409,
+      "invoice",
+    );
   }
 
   const recent = await env.DB.prepare(
     "SELECT COUNT(*) AS total FROM orders WHERE tg_user_id = ? AND created_at > ?"
   ).bind(userId, now - 600).first();
-  if (Number(recent?.total || 0) >= 5) throw new Error("Слишком много запросов на создание счёта. Попробуйте позже.");
+  if (Number(recent?.total || 0) >= 5) throw new UserError(tr(lang, "invoice.toomany"), 409, "invoice");
 
   const previous = await env.DB.prepare(
     "SELECT order_id, invoice_url FROM orders WHERE tg_user_id = ? AND plan = ? AND status = 'pending' AND created_at > ? ORDER BY created_at DESC LIMIT 1"
@@ -130,12 +189,12 @@ async function createInvoice(env, userId, planKey) {
 
   try {
     const invoiceUrl = await telegramApi(env, "createInvoiceLink", {
-      title: `VKMUSICX ${plan.name}`,
-      description: `Подписка ${plan.name} — автоматическое продление каждые 30 дней. Для отмены отправьте /cancel.`,
+      title: tr(lang, "invoice.title", { plan: plan.name }),
+      description: tr(lang, "invoice.desc", { plan: plan.name }),
       payload: orderId,
       provider_token: "",
       currency: "XTR",
-      prices: [{ label: `${plan.name} / 30 дней`, amount: plan.stars }],
+      prices: [{ label: tr(lang, "invoice.label", { plan: plan.name }), amount: plan.stars }],
       subscription_period: SUBSCRIPTION_PERIOD,
     });
     await env.DB.prepare("UPDATE orders SET invoice_url = ?, updated_at = ? WHERE order_id = ?")
@@ -162,14 +221,14 @@ async function getSubscription(env, userId) {
   };
 }
 
-async function cancelSubscription(env, userId) {
+async function cancelSubscription(env, userId, lang) {
   const row = await env.DB.prepare(
     "SELECT plan, status, expires_at, auto_renew, subscription_charge_id FROM subscriptions WHERE tg_user_id = ?"
   ).bind(userId).first();
   if (!row || row.status !== "active" || Number(row.expires_at) <= Math.floor(Date.now() / 1000)) {
-    return { ok: false, message: "Активная подписка не найдена." };
+    return { ok: false, message: tr(lang, "sub.none") };
   }
-  if (!row.subscription_charge_id) throw new Error("Не найден идентификатор платежа подписки. Обратитесь в поддержку: /paysupport.");
+  if (!row.subscription_charge_id) throw new UserError(tr(lang, "sub.nocharge"), 409, "subscription");
   await telegramApi(env, "editUserStarSubscription", {
     user_id: Number(userId),
     telegram_payment_charge_id: row.subscription_charge_id,
@@ -177,8 +236,10 @@ async function cancelSubscription(env, userId) {
   });
   await env.DB.prepare("UPDATE subscriptions SET auto_renew = 0, updated_at = ? WHERE tg_user_id = ?")
     .bind(Math.floor(Date.now() / 1000), userId).run();
-  const date = new Date(Number(row.expires_at) * 1000).toLocaleDateString("ru-RU");
-  return { ok: true, message: `Автопродление отключено. Подписка ${String(row.plan).toUpperCase()} действует до ${date}.` };
+  return {
+    ok: true,
+    message: tr(lang, "sub.cancelled", { plan: String(row.plan).toUpperCase(), date: formatDate(lang, row.expires_at) }),
+  };
 }
 
 async function answerPreCheckout(env, query) {
@@ -191,9 +252,16 @@ async function answerPreCheckout(env, query) {
     && Number(query.total_amount) === Number(order.amount)
     && order.currency === "XTR"
     && order.status === "pending";
-  await telegramApi(env, "answerPreCheckoutQuery", valid
-    ? { pre_checkout_query_id: query.id, ok: true }
-    : { pre_checkout_query_id: query.id, ok: false, error_message: "Счёт недействителен или устарел. Создайте новый счёт в Mini App." });
+  if (valid) {
+    await telegramApi(env, "answerPreCheckoutQuery", { pre_checkout_query_id: query.id, ok: true });
+    return;
+  }
+  const lang = await getUserLang(env, query.from?.id, query.from?.language_code);
+  await telegramApi(env, "answerPreCheckoutQuery", {
+    pre_checkout_query_id: query.id,
+    ok: false,
+    error_message: tr(lang, "invoice.invalid"),
+  });
 }
 
 async function recordSuccessfulPayment(env, message, updateId) {
@@ -207,7 +275,11 @@ async function recordSuccessfulPayment(env, message, updateId) {
   const now = Math.floor(Date.now() / 1000);
   if (!order || !chargeId || order.tg_user_id !== userId || payment.currency !== "XTR" || Number(payment.total_amount) !== Number(order.amount)) {
     console.error("Unmatched successful_payment update", updateId, orderId, userId);
-    await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: `Не удалось автоматически найти платёж. ${SUPPORT_TEXT}` }).catch(() => {});
+    const lang = await getUserLang(env, userId, message.from?.language_code);
+    await telegramApi(env, "sendMessage", {
+      chat_id: message.chat.id,
+      text: tr(lang, "pay.unmatched", { support: tr(lang, "support") }),
+    }).catch(() => {});
     return;
   }
 
@@ -234,67 +306,789 @@ async function recordSuccessfulPayment(env, message, updateId) {
   if (!Number(writes?.[0]?.meta?.changes || 0)) return;
 
   const plan = PLANS[order.plan];
-  const date = new Date(expiry * 1000).toLocaleDateString("ru-RU");
+  const lang = await getUserLang(env, userId, message.from?.language_code);
   await telegramApi(env, "sendMessage", {
     chat_id: message.chat.id,
-    text: `Оплата подтверждена. Подписка ${plan?.name || order.plan.toUpperCase()} действует до ${date}. Для отключения автопродления отправьте /cancel.`,
+    text: tr(lang, "pay.ok", { plan: plan?.name || order.plan.toUpperCase(), date: formatDate(lang, expiry) }),
   }).catch(error => console.error("Could not send payment receipt message", error.message));
 }
 
 async function handleMessage(env, message) {
-  if (!message?.text || !message.from?.id || !message.chat?.id) return;
+  if (!message?.from?.id || !message.chat?.id) return;
+  if (message.audio || isAudioDocument(message)) {
+    if (message.chat.type !== "private") return;
+    if (isAdmin(env, message.from.id) && message.audio) await handleAdminAudio(env, message);
+    else await handleUserAudio(env, message);
+    return;
+  }
+  if (!message.text) return;
   const text = message.text.trim();
   const command = text.split(/\s+/, 1)[0].split("@")[0].toLowerCase();
   const userId = String(message.from.id);
+  const isKnownCommand = ["/requests", "/terms", "/support", "/paysupport", "/cancel", "/plan"].includes(command);
+  const startMatch = text.match(/^\/start(?:@\w+)?(?:\s+(.+))?$/i);
+  if (!isKnownCommand && !startMatch) return;
 
+  const lang = await getUserLang(env, userId, message.from.language_code);
+  const send = (body, extra = {}) => telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: body, ...extra });
+
+  if (command === "/requests") {
+    if (isAdmin(env, userId)) await listOpenRequests(env, message.chat.id, lang);
+    else await send(tr(lang, "admin.only"));
+    return;
+  }
   if (command === "/terms") {
-    await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: TERMS_TEXT });
+    await send(tr(lang, "terms"));
     return;
   }
   if (command === "/support" || command === "/paysupport") {
-    await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: SUPPORT_TEXT });
+    await send(tr(lang, "support"));
     return;
   }
   if (command === "/cancel") {
-    const result = await cancelSubscription(env, userId);
-    await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: result.message });
+    const result = await cancelSubscription(env, userId, lang);
+    await send(result.message);
     return;
   }
   if (command === "/plan") {
     const sub = await getSubscription(env, userId);
-    const text = sub.active
-      ? `Подписка ${String(sub.plan).toUpperCase()} действует до ${new Date(sub.expiresAt * 1000).toLocaleDateString("ru-RU")}. Автопродление: ${sub.autoRenew ? "включено" : "отключено"}.`
-      : "Активной подписки сейчас нет.";
-    await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text });
+    await send(sub.active
+      ? tr(lang, "plan.active", {
+        plan: String(sub.plan).toUpperCase(),
+        date: formatDate(lang, sub.expiresAt),
+        renew: tr(lang, sub.autoRenew ? "renew.on" : "renew.off"),
+      })
+      : tr(lang, "plan.none"));
     return;
   }
 
-  const start = text.match(/^\/start(?:@\w+)?(?:\s+(.+))?$/i);
-  if (start) {
-    const payload = (start[1] || "").trim().toLowerCase();
-    const planKey = payload === "buy_pro" ? "pro" : payload === "buy_premium" ? "premium" : null;
-    if (planKey) {
-      try {
-        const invoice = await createInvoice(env, userId, planKey);
-        await telegramApi(env, "sendMessage", {
-          chat_id: message.chat.id,
-          text: `${PLANS[planKey].name}: ⭐${invoice.stars} за 30 дней. Подписка продлевается автоматически каждые 30 дней. Отмена: /cancel.`,
-          reply_markup: { inline_keyboard: [[{ text: `Оплатить — ⭐${invoice.stars}`, url: invoice.invoiceUrl }]] },
-        });
-      } catch (error) {
-        await telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: invoiceErrorMessage(error) });
-      }
-      return;
+  const payload = (startMatch[1] || "").trim().toLowerCase();
+  const planKey = payload === "buy_pro" ? "pro" : payload === "buy_premium" ? "premium" : null;
+  if (planKey) {
+    try {
+      const invoice = await createInvoice(env, userId, planKey, lang);
+      await send(tr(lang, "start.buy", { plan: PLANS[planKey].name, stars: invoice.stars }), {
+        reply_markup: { inline_keyboard: [[{ text: tr(lang, "start.pay", { stars: invoice.stars }), url: invoice.invoiceUrl }]] },
+      });
+    } catch (error) {
+      await send(error instanceof UserError ? error.message : tr(lang, "invoice.failed"));
     }
+    return;
+  }
+  await send(tr(lang, "start.text"), env.MINI_APP_URL ? {
+    reply_markup: { inline_keyboard: [[{ text: tr(lang, "start.open"), web_app: { url: env.MINI_APP_URL } }]] },
+  } : {});
+}
+
+// ==========================================
+// МУЗЫКАЛЬНАЯ БИБЛИОТЕКА: канал → индекс → поиск → потоковое воспроизведение
+// ==========================================
+
+function normalizeText(value) {
+  return String(value || "").toLowerCase().replaceAll("ё", "е").replace(/\s+/g, " ").trim();
+}
+
+function adminIds(env) {
+  return String(env.ADMIN_IDS || "").split(",").map(value => value.trim()).filter(Boolean);
+}
+
+function isAdmin(env, userId) {
+  return adminIds(env).includes(String(userId));
+}
+
+function isConfiguredChannel(env, chat) {
+  const configured = String(env.CHANNEL_ID || "").trim();
+  if (!configured) return true;
+  if (configured === String(chat?.id)) return true;
+  return Boolean(chat?.username) && configured.toLowerCase() === `@${chat.username}`.toLowerCase();
+}
+
+function displayTrackName(track) {
+  return track.performer ? `${track.performer} — ${track.title}` : track.title;
+}
+
+function parseId(value) {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+// Короткоживущая подпись для /api/stream и /api/cover: <audio> и <img> не умеют отправлять
+// initData, поэтому ссылка подписывается токеном бота и действует несколько часов.
+async function tokenKey(botToken) {
+  return signHmac(new TextEncoder().encode("VKMUSICX stream v1"), botToken);
+}
+
+async function signToken(key, purpose, id, exp) {
+  return `${exp}.${toBase64Url(await signHmac(key, `${purpose}.${id}.${exp}`))}`;
+}
+
+async function verifyToken(env, purpose, id, token) {
+  const [expRaw, signature] = String(token || "").split(".");
+  const exp = Number(expRaw);
+  if (!Number.isSafeInteger(exp) || !signature || exp < Math.floor(Date.now() / 1000)) return false;
+  const expected = await signToken(await tokenKey(env.BOT_TOKEN), purpose, id, exp);
+  return safeEqual(expected, `${exp}.${signature}`);
+}
+
+const TRACK_COLUMNS = "id, title, performer, duration, (SELECT 1 FROM track_covers WHERE track_id = tracks.id) AS has_cover";
+
+async function publicTracks(env, origin, rows) {
+  const key = await tokenKey(env.BOT_TOKEN);
+  const exp = Math.floor(Date.now() / 1000) + STREAM_TOKEN_TTL;
+  return Promise.all(rows.map(async row => ({
+    id: Number(row.id),
+    title: row.title,
+    performer: row.performer || "",
+    duration: Number(row.duration) || 0,
+    coverUrl: row.has_cover ? `${origin}/api/cover?id=${row.id}&t=${await signToken(key, "cover", row.id, exp)}` : null,
+  })));
+}
+
+async function searchTracks(env, rawQuery, limit = SEARCH_LIMIT) {
+  const words = normalizeText(rawQuery).slice(0, 100).split(" ").filter(Boolean).slice(0, 6);
+  let result;
+  if (!words.length) {
+    result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks ORDER BY added_at DESC, id DESC LIMIT ?`)
+      .bind(limit).all();
+  } else {
+    const where = words.map(() => "search_text LIKE ? ESCAPE '\\'").join(" AND ");
+    const patterns = words.map(word => `%${word.replace(/[\\%_]/g, match => `\\${match}`)}%`);
+    result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE ${where} ORDER BY added_at DESC, id DESC LIMIT ?`)
+      .bind(...patterns, limit).all();
+  }
+  return result?.results || [];
+}
+
+async function getTelegramFilePath(env, fileId) {
+  const cached = filePathCache.get(fileId);
+  if (cached && cached.until > Date.now()) return cached.path;
+  const file = await telegramApi(env, "getFile", { file_id: fileId });
+  if (!file?.file_path) throw new Error("Telegram did not return file_path");
+  filePathCache.set(fileId, { path: file.file_path, until: Date.now() + FILE_PATH_TTL_MS });
+  if (filePathCache.size > 500) filePathCache.delete(filePathCache.keys().next().value);
+  return file.file_path;
+}
+
+async function fetchTelegramFile(env, fileId, range) {
+  let upstream;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const filePath = await getTelegramFilePath(env, fileId);
+    upstream = await fetch(`${TELEGRAM_FILE_API}${env.BOT_TOKEN}/${filePath}`, range ? { headers: { Range: range } } : {});
+    if (upstream.ok || upstream.status === 416) return upstream;
+    filePathCache.delete(fileId);
+  }
+  return upstream;
+}
+
+async function handleStream(request, env, url) {
+  if (!env.BOT_TOKEN || !env.DB) return textResponse("Service is not configured", 503);
+  const id = parseId(url.searchParams.get("id"));
+  if (!id || !(await verifyToken(env, "stream", id, url.searchParams.get("t")))) return textResponse("Forbidden", 403);
+  const track = await env.DB.prepare("SELECT file_id, mime_type FROM tracks WHERE id = ?").bind(id).first();
+  if (!track) return textResponse("Track not found", 404);
+
+  let upstream;
+  try {
+    upstream = await fetchTelegramFile(env, track.file_id, request.headers.get("Range"));
+  } catch (error) {
+    if (/too big/i.test(String(error?.message))) return textResponse("File is too large (Telegram Bot API limit is 20 MB)", 413);
+    throw error;
+  }
+  if (!upstream.ok && upstream.status !== 416) return textResponse("Could not fetch the audio file", 502);
+
+  const headers = new Headers(corsHeaders(request));
+  headers.set("Content-Type", track.mime_type || "audio/mpeg");
+  headers.set("Accept-Ranges", "bytes");
+  headers.set("Cache-Control", "private, max-age=3600");
+  headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+  for (const name of ["Content-Length", "Content-Range"]) {
+    const value = upstream.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return new Response(upstream.body, { status: upstream.status, headers });
+}
+
+async function handleCover(request, env, url) {
+  if (!env.BOT_TOKEN || !env.DB) return textResponse("Service is not configured", 503);
+  const id = parseId(url.searchParams.get("id"));
+  if (!id || !(await verifyToken(env, "cover", id, url.searchParams.get("t")))) return textResponse("Forbidden", 403);
+  const cover = await env.DB.prepare("SELECT thumb_file_id FROM track_covers WHERE track_id = ?").bind(id).first();
+  if (!cover) return textResponse("No cover", 404);
+  const upstream = await fetchTelegramFile(env, cover.thumb_file_id, null);
+  if (!upstream.ok) return textResponse("Could not fetch the cover", 502);
+  const headers = new Headers(corsHeaders(request));
+  headers.set("Content-Type", upstream.headers.get("Content-Type") || "image/jpeg");
+  headers.set("Cache-Control", "private, max-age=86400");
+  return new Response(upstream.body, { status: 200, headers });
+}
+
+function trackFromMessage(message) {
+  const audio = message?.audio;
+  if (!audio?.file_id || !audio?.file_unique_id) return null;
+  const performer = String(audio.performer || "").trim().slice(0, 200);
+  const fromFileName = String(audio.file_name || "").replace(/\.[^.]+$/, "").replaceAll("_", " ").trim();
+  const title = String(audio.title || fromFileName || "Untitled").trim().slice(0, 200);
+  return {
+    fileId: audio.file_id,
+    fileUniqueId: audio.file_unique_id,
+    title,
+    performer,
+    duration: Number(audio.duration) || 0,
+    fileSize: Number(audio.file_size) || null,
+    mimeType: audio.mime_type || null,
+    searchText: normalizeText(`${performer} ${title} ${audio.file_name || ""}`),
+    channelId: message.chat?.id === undefined ? null : String(message.chat.id),
+    messageId: Number(message.message_id) || null,
+    thumbFileId: audio.thumbnail?.file_id || audio.thumb?.file_id || null,
+  };
+}
+
+async function indexTrack(env, message) {
+  const track = trackFromMessage(message);
+  if (!track) return { track: null, created: false };
+  const result = await env.DB.prepare(
+    "INSERT OR IGNORE INTO tracks (file_unique_id, file_id, title, performer, duration, file_size, mime_type, search_text, channel_id, message_id, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(track.fileUniqueId, track.fileId, track.title, track.performer, track.duration, track.fileSize, track.mimeType, track.searchText, track.channelId, track.messageId, Math.floor(Date.now() / 1000)).run();
+  if (!Number(result?.meta?.changes || 0)) return { track, created: false };
+  track.id = Number(result.meta.last_row_id) || null;
+  if (track.id && track.thumbFileId) {
+    await env.DB.prepare("INSERT OR IGNORE INTO track_covers (track_id, thumb_file_id) VALUES (?, ?)")
+      .bind(track.id, track.thumbFileId).run()
+      .catch(error => console.error("Could not save cover", error?.message));
+  }
+  await fulfilRequests(env, track).catch(error => console.error("Could not fulfil requests", error?.message));
+  return { track, created: true };
+}
+
+// Когда в библиотеке появляется трек, совпадающий с открытым запросом, закрываем запрос и сообщаем пользователю.
+async function fulfilRequests(env, track) {
+  const open = await env.DB.prepare(
+    "SELECT id, tg_user_id, query, norm_query FROM music_requests WHERE status = 'open' ORDER BY id DESC LIMIT 200"
+  ).all();
+  for (const request of open?.results || []) {
+    const words = String(request.norm_query).split(" ").filter(Boolean);
+    if (!words.length || !words.every(word => track.searchText.includes(word))) continue;
+    const update = await env.DB.prepare(
+      "UPDATE music_requests SET status = 'done', track_id = ?, fulfilled_at = ? WHERE id = ? AND status = 'open'"
+    ).bind(track.id, Math.floor(Date.now() / 1000), request.id).run();
+    if (!Number(update?.meta?.changes || 0)) continue;
+    const lang = await getUserLang(env, request.tg_user_id, null);
     await telegramApi(env, "sendMessage", {
-      chat_id: message.chat.id,
-      text: "Подписки VKMuzPremium: PRO ⭐99 или PREMIUM ⭐299 за 30 дней. Оплата доступна в Mini App. /terms — условия, /support — помощь.",
-      ...(env.MINI_APP_URL ? {
-        reply_markup: { inline_keyboard: [[{ text: "Открыть Mini App", web_app: { url: env.MINI_APP_URL } }]] },
-      } : {}),
-    });
+      chat_id: Number(request.tg_user_id),
+      text: tr(lang, "req.fulfilled", { query: request.query, track: displayTrackName(track) }),
+      ...(env.MINI_APP_URL ? { reply_markup: { inline_keyboard: [[{ text: tr(lang, "start.open"), web_app: { url: env.MINI_APP_URL } }]] } } : {}),
+    }).catch(() => {});
   }
 }
+
+async function createMusicRequest(env, auth, rawQuery, lang) {
+  const query = String(rawQuery || "").replace(/\s+/g, " ").trim().slice(0, 150);
+  const normalized = normalizeText(query);
+  if (normalized.length < 2) throw new UserError(tr(lang, "api.query_short"), 400, "query_short");
+
+  const now = Math.floor(Date.now() / 1000);
+  const duplicate = await env.DB.prepare(
+    "SELECT id FROM music_requests WHERE tg_user_id = ? AND norm_query = ? AND status = 'open'"
+  ).bind(auth.userId, normalized).first();
+  if (duplicate) return { ok: true, id: Number(duplicate.id), duplicate: true };
+
+  const sub = await getSubscription(env, auth.userId);
+  const limit = limitsFor(env, sub.active ? sub.plan : "free").dailyRequests;
+  const recent = await env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM music_requests WHERE tg_user_id = ? AND created_at > ?"
+  ).bind(auth.userId, now - 86_400).first();
+  if (Number(recent?.total || 0) >= limit) {
+    throw new UserError(tr(lang, "api.req_limit", { n: limit }), 429, "request_limit");
+  }
+
+  const inserted = await env.DB.prepare(
+    "INSERT INTO music_requests (tg_user_id, query, norm_query, status, created_at) VALUES (?, ?, ?, 'open', ?)"
+  ).bind(auth.userId, query, normalized, now).run();
+  const id = Number(inserted?.meta?.last_row_id) || null;
+  await saveUserLang(env, auth.userId, lang, false).catch(() => {});
+
+  const who = [auth.user.first_name, auth.user.last_name].filter(Boolean).join(" ") || `id ${auth.userId}`;
+  const handle = auth.user.username ? ` (@${auth.user.username})` : "";
+  await Promise.allSettled(adminIds(env).map(async adminId => {
+    const adminLang = await getUserLang(env, adminId, null);
+    await telegramApi(env, "sendMessage", {
+      chat_id: Number(adminId),
+      text: tr(adminLang, "admin.request", {
+        id: id ? ` #${id}` : "",
+        priority: sub.active && sub.plan === "premium" ? tr(adminLang, "admin.priority") : "",
+        query,
+        who: `${who}${handle}`,
+      }),
+    });
+  }));
+  return { ok: true, id, duplicate: false };
+}
+
+async function handleChannelPost(env, post) {
+  if (!post?.audio || !isConfiguredChannel(env, post.chat)) return;
+  await indexTrack(env, post);
+}
+
+// Администратор присылает аудио боту в личку → бот публикует его в канале и индексирует.
+async function handleAdminAudio(env, message) {
+  const userId = String(message.from.id);
+  if (!isAdmin(env, userId)) return;
+  const lang = await getUserLang(env, userId, message.from.language_code);
+  const reply = text => telegramApi(env, "sendMessage", { chat_id: message.chat.id, text });
+  if (!env.CHANNEL_ID) {
+    await reply(tr(lang, "admin.nochannel"));
+    return;
+  }
+  const existing = await env.DB.prepare("SELECT id FROM tracks WHERE file_unique_id = ?")
+    .bind(message.audio.file_unique_id || "").first();
+  if (existing) {
+    await reply(tr(lang, "admin.exists"));
+    return;
+  }
+  const sent = await telegramApi(env, "sendAudio", { chat_id: env.CHANNEL_ID, audio: message.audio.file_id });
+  const { track, created } = await indexTrack(env, sent);
+  await reply(created && track ? tr(lang, "admin.added", { track: displayTrackName(track) }) : tr(lang, "admin.published"));
+}
+
+const SUBMISSIONS_PER_DAY = 5;
+const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
+
+function isAudioDocument(message) {
+  return !message.audio && String(message.document?.mime_type || "").startsWith("audio/");
+}
+
+const submissionKeyboard = (lang, id) => ({
+  inline_keyboard: [[
+    { text: tr(lang, "song.btn_ok"), callback_data: `sa:${id}` },
+    { text: tr(lang, "song.btn_no"), callback_data: `sr:${id}` },
+  ]],
+});
+
+// Пользователь присылает аудио боту → заявка уходит администраторам на одобрение.
+async function handleUserAudio(env, message) {
+  const userId = String(message.from.id);
+  const lang = await getUserLang(env, userId, message.from.language_code);
+  // Запоминаем язык, чтобы позже (когда админ решит) написать пользователю на его языке.
+  await saveUserLang(env, userId, lang, false).catch(() => {});
+  const reply = text => telegramApi(env, "sendMessage", { chat_id: message.chat.id, text });
+  if (!message.audio) {
+    await reply(tr(lang, "song.use_audio"));
+    return;
+  }
+  const audio = message.audio;
+  if (!audio.file_id || !audio.file_unique_id) return;
+  if (!env.CHANNEL_ID || !adminIds(env).length) {
+    await reply(tr(lang, "song.unavailable"));
+    return;
+  }
+  if (Number(audio.file_size) > MAX_AUDIO_BYTES) {
+    await reply(tr(lang, "song.too_big"));
+    return;
+  }
+  const inLibrary = await env.DB.prepare("SELECT id FROM tracks WHERE file_unique_id = ?").bind(audio.file_unique_id).first();
+  if (inLibrary) {
+    await reply(tr(lang, "song.exists"));
+    return;
+  }
+  const pending = await env.DB.prepare("SELECT id FROM audio_submissions WHERE file_unique_id = ? AND status = 'pending'")
+    .bind(audio.file_unique_id).first();
+  if (pending) {
+    await reply(tr(lang, "song.pending"));
+    return;
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS total FROM audio_submissions WHERE tg_user_id = ? AND created_at > ?")
+    .bind(userId, now - 86_400).first();
+  if (Number(recent?.total || 0) >= SUBMISSIONS_PER_DAY) {
+    await reply(tr(lang, "song.limit", { n: SUBMISSIONS_PER_DAY }));
+    return;
+  }
+
+  const track = trackFromMessage(message);
+  const inserted = await env.DB.prepare(
+    "INSERT INTO audio_submissions (tg_user_id, chat_id, file_id, file_unique_id, title, performer, duration, file_size, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)"
+  ).bind(userId, String(message.chat.id), audio.file_id, audio.file_unique_id, track.title, track.performer, track.duration, track.fileSize, now).run();
+  const id = Number(inserted?.meta?.last_row_id);
+
+  const who = [message.from.first_name, message.from.last_name].filter(Boolean).join(" ") || `id ${userId}`;
+  const handle = message.from.username ? ` (@${message.from.username})` : "";
+  const results = await Promise.allSettled(adminIds(env).map(async adminId => {
+    const adminLang = await getUserLang(env, adminId, null);
+    await telegramApi(env, "sendAudio", {
+      chat_id: Number(adminId),
+      audio: audio.file_id,
+      caption: tr(adminLang, "song.admin_caption", { id, track: displayTrackName(track), who: `${who}${handle}` }).slice(0, 1000),
+      reply_markup: submissionKeyboard(adminLang, id),
+    });
+  }));
+  if (!results.some(item => item.status === "fulfilled")) {
+    // Ни один админ не получил заявку (например, не открывал бота) — не оставляем «висеть».
+    await env.DB.prepare("DELETE FROM audio_submissions WHERE id = ?").bind(id).run();
+    await reply(tr(lang, "song.unavailable"));
+    return;
+  }
+  await reply(tr(lang, "song.received"));
+}
+
+// Администратор нажал «Одобрить» / «Отклонить».
+async function handleSubmissionDecision(env, query) {
+  const answer = (text, alert = false) => telegramApi(env, "answerCallbackQuery", {
+    callback_query_id: query.id, ...(text ? { text, show_alert: alert } : {}),
+  }).catch(() => {});
+  const match = /^s([ar]):(\d+)$/.exec(String(query.data || ""));
+  if (!match) return answer();
+  const adminId = String(query.from?.id || "");
+  if (!isAdmin(env, adminId)) return answer();
+  const lang = await getUserLang(env, adminId, query.from?.language_code);
+  const approve = match[1] === "a";
+  const id = Number(match[2]);
+
+  const row = await env.DB.prepare(
+    "SELECT id, tg_user_id, file_id, file_unique_id, title, performer, status FROM audio_submissions WHERE id = ?"
+  ).bind(id).first();
+  if (!row || row.status !== "pending") return answer(tr(lang, "song.already"), true);
+
+  const label = displayTrackName({ title: row.title, performer: row.performer });
+  const now = Math.floor(Date.now() / 1000);
+  const userLang = await getUserLang(env, row.tg_user_id, null);
+  const finish = async (text) => {
+    // Убираем кнопки и пишем итог под сообщением, чтобы второй админ не нажал повторно.
+    const chatId = query.message?.chat?.id;
+    const messageId = query.message?.message_id;
+    if (chatId && messageId) {
+      await telegramApi(env, "editMessageCaption", { chat_id: chatId, message_id: messageId, caption: text.slice(0, 1000), reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    }
+    await answer();
+  };
+
+  if (!approve) {
+    const claimed = await env.DB.prepare(
+      "UPDATE audio_submissions SET status = 'rejected', decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'"
+    ).bind(adminId, now, id).run();
+    if (!Number(claimed?.meta?.changes || 0)) return answer(tr(lang, "song.already"), true);
+    await telegramApi(env, "sendMessage", { chat_id: Number(row.tg_user_id), text: tr(userLang, "song.rejected", { track: label }) }).catch(() => {});
+    return finish(tr(lang, "song.done_no", { track: label }));
+  }
+
+  if (!env.CHANNEL_ID) return answer(tr(lang, "admin.nochannel"), true);
+  // Сначала «занимаем» заявку, чтобы двойное нажатие не опубликовало трек дважды.
+  const claimed = await env.DB.prepare(
+    "UPDATE audio_submissions SET status = 'approved', decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'"
+  ).bind(adminId, now, id).run();
+  if (!Number(claimed?.meta?.changes || 0)) return answer(tr(lang, "song.already"), true);
+
+  try {
+    const exists = await env.DB.prepare("SELECT id FROM tracks WHERE file_unique_id = ?").bind(row.file_unique_id).first();
+    let trackId = exists ? Number(exists.id) : null;
+    if (!trackId) {
+      const sent = await telegramApi(env, "sendAudio", { chat_id: env.CHANNEL_ID, audio: row.file_id });
+      const { track } = await indexTrack(env, sent);
+      trackId = track?.id || null;
+      if (!trackId) {
+        const again = await env.DB.prepare("SELECT id FROM tracks WHERE file_unique_id = ?").bind(sent?.audio?.file_unique_id || row.file_unique_id).first();
+        trackId = again ? Number(again.id) : null;
+      }
+    }
+    await env.DB.prepare("UPDATE audio_submissions SET track_id = ? WHERE id = ?").bind(trackId, id).run();
+  } catch (error) {
+    console.error("Could not publish approved track", error?.message);
+    await env.DB.prepare("UPDATE audio_submissions SET status = 'pending', decided_by = NULL, decided_at = NULL WHERE id = ?").bind(id).run();
+    return answer(tr(lang, "song.fail"), true);
+  }
+  await telegramApi(env, "sendMessage", {
+    chat_id: Number(row.tg_user_id),
+    text: tr(userLang, "song.approved", { track: label }),
+    ...(env.MINI_APP_URL ? { reply_markup: { inline_keyboard: [[{ text: tr(userLang, "start.open"), web_app: { url: env.MINI_APP_URL } }]] } } : {}),
+  }).catch(() => {});
+  return finish(tr(lang, "song.done_ok", { track: label }));
+}
+
+async function listOpenRequests(env, chatId, lang) {
+  // Запросы пользователей с активным PREMIUM показываются первыми.
+  const now = Math.floor(Date.now() / 1000);
+  const open = await env.DB.prepare(
+    "SELECT r.id, r.query, (s.plan = 'premium') AS premium FROM music_requests r LEFT JOIN subscriptions s ON s.tg_user_id = r.tg_user_id AND s.status = 'active' AND s.expires_at > ? WHERE r.status = 'open' ORDER BY premium DESC, r.id ASC LIMIT 20"
+  ).bind(now).all();
+  const rows = open?.results || [];
+  const text = rows.length
+    ? `${tr(lang, "admin.requests", { n: rows.length })}\n\n${rows.map(row => `#${row.id}${row.premium ? " ⭐" : ""} — ${row.query}`).join("\n")}`
+    : tr(lang, "admin.norequests");
+  await telegramApi(env, "sendMessage", { chat_id: chatId, text });
+}
+
+// ==========================================
+// API МИНИ-ПРИЛОЖЕНИЯ: аккаунт, воспроизведение, избранное, плейлисты, загрузки
+// ==========================================
+
+async function authenticateMiniApp(request, env) {
+  const body = await request.json().catch(() => ({}));
+  const fallbackLang = LANGS.includes(body?.lang) ? body.lang : "ru";
+  if (!env.BOT_TOKEN || !env.DB) {
+    return { response: jsonResponse(request, { error: tr(fallbackLang, "api.not_configured"), code: "not_configured" }, 503) };
+  }
+  const auth = await verifyInitData(body?.initData, env.BOT_TOKEN);
+  if (!auth) {
+    return { response: jsonResponse(request, { error: tr(fallbackLang, "api.bad_session"), code: "bad_session" }, 401) };
+  }
+  const lang = LANGS.includes(body.lang) ? body.lang : normalizeLang(auth.user.language_code);
+  return { body, auth, lang };
+}
+
+async function currentPlan(env, userId) {
+  const sub = await getSubscription(env, userId);
+  return { sub, plan: sub.active ? sub.plan : "free" };
+}
+
+function requirePremium(limits, lang) {
+  if (!limits.downloads) throw new UserError(tr(lang, "api.premium_required"), 403, "premium_required");
+}
+
+function publicLimits(limits) {
+  return {
+    dailyPlays: limits.dailyPlays,
+    dailyRequests: limits.dailyRequests,
+    favorites: limits.favorites,
+    playlists: limits.playlists,
+    playlistTracks: limits.playlistTracks,
+    downloads: limits.downloads,
+  };
+}
+
+const today = () => Math.floor(Date.now() / 86_400_000);
+
+async function buildMe(env, auth, lang) {
+  const { sub, plan } = await currentPlan(env, auth.userId);
+  const limits = limitsFor(env, plan);
+  await saveUserLang(env, auth.userId, lang, false).catch(() => {});
+  const [saved, plays, requests, favorites] = await Promise.all([
+    env.DB.prepare("SELECT lang FROM user_settings WHERE tg_user_id = ?").bind(auth.userId).first(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM play_log WHERE tg_user_id = ? AND day = ?").bind(auth.userId, today()).first(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM music_requests WHERE tg_user_id = ? AND created_at > ?")
+      .bind(auth.userId, Math.floor(Date.now() / 1000) - 86_400).first(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM favorites WHERE tg_user_id = ?").bind(auth.userId).first(),
+  ]);
+  return {
+    plan,
+    active: sub.active,
+    expiresAt: sub.expiresAt,
+    autoRenew: sub.autoRenew,
+    lang: LANGS.includes(saved?.lang) ? saved.lang : lang,
+    limits: publicLimits(limits),
+    usage: {
+      playsToday: Number(plays?.total || 0),
+      requestsToday: Number(requests?.total || 0),
+      favorites: Number(favorites?.total || 0),
+    },
+  };
+}
+
+async function requireTrack(env, trackId, lang) {
+  const id = parseId(trackId);
+  const track = id ? await env.DB.prepare("SELECT id FROM tracks WHERE id = ?").bind(id).first() : null;
+  if (!track) throw new UserError(tr(lang, "api.track_not_found"), 404, "not_found");
+  return id;
+}
+
+async function streamUrlFor(env, origin, trackId) {
+  const exp = Math.floor(Date.now() / 1000) + STREAM_TOKEN_TTL;
+  return `${origin}/api/stream?id=${trackId}&t=${await signToken(await tokenKey(env.BOT_TOKEN), "stream", trackId, exp)}`;
+}
+
+// Выдаёт ссылку на воспроизведение. На бесплатном тарифе считает уникальные треки за день.
+async function authorizePlay(env, origin, auth, trackIdRaw, lang) {
+  const trackId = await requireTrack(env, trackIdRaw, lang);
+  const { plan } = await currentPlan(env, auth.userId);
+  const limit = limitsFor(env, plan).dailyPlays;
+  let remaining = null;
+  if (limit !== null) {
+    const day = today();
+    const seen = await env.DB.prepare("SELECT 1 AS ok FROM play_log WHERE tg_user_id = ? AND day = ? AND track_id = ?")
+      .bind(auth.userId, day, trackId).first();
+    const used = Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM play_log WHERE tg_user_id = ? AND day = ?")
+      .bind(auth.userId, day).first())?.total || 0);
+    if (!seen && used >= limit) throw new UserError(tr(lang, "api.play_limit", { n: limit }), 429, "play_limit");
+    if (!seen) {
+      await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO play_log (tg_user_id, day, track_id) VALUES (?, ?, ?)").bind(auth.userId, day, trackId),
+        env.DB.prepare("DELETE FROM play_log WHERE day < ?").bind(day - 7),
+      ]);
+    }
+    remaining = Math.max(0, limit - used - (seen ? 0 : 1));
+  }
+  return { streamUrl: await streamUrlFor(env, origin, trackId), remaining };
+}
+
+async function handleFavorites(env, origin, auth, body, lang) {
+  const { plan } = await currentPlan(env, auth.userId);
+  const limits = limitsFor(env, plan);
+  const action = String(body.action || "list");
+
+  if (action === "add") {
+    const trackId = await requireTrack(env, body.trackId, lang);
+    const exists = await env.DB.prepare("SELECT 1 AS ok FROM favorites WHERE tg_user_id = ? AND track_id = ?")
+      .bind(auth.userId, trackId).first();
+    if (!exists) {
+      const count = Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM favorites WHERE tg_user_id = ?")
+        .bind(auth.userId).first())?.total || 0);
+      if (count >= limits.favorites) throw new UserError(tr(lang, "api.fav_limit", { n: limits.favorites }), 403, "fav_limit");
+      await env.DB.prepare("INSERT OR IGNORE INTO favorites (tg_user_id, track_id, added_at) VALUES (?, ?, ?)")
+        .bind(auth.userId, trackId, Math.floor(Date.now() / 1000)).run();
+    }
+    return { ok: true };
+  }
+  if (action === "remove") {
+    const trackId = parseId(body.trackId);
+    if (trackId) await env.DB.prepare("DELETE FROM favorites WHERE tg_user_id = ? AND track_id = ?").bind(auth.userId, trackId).run();
+    return { ok: true };
+  }
+
+  const list = await env.DB.prepare(
+    "SELECT t.id, t.title, t.performer, t.duration, (SELECT 1 FROM track_covers c WHERE c.track_id = t.id) AS has_cover FROM favorites f JOIN tracks t ON t.id = f.track_id WHERE f.tg_user_id = ? ORDER BY f.added_at DESC, t.id DESC LIMIT 200"
+  ).bind(auth.userId).all();
+  const ids = await env.DB.prepare("SELECT track_id FROM favorites WHERE tg_user_id = ? LIMIT 1000").bind(auth.userId).all();
+  return {
+    tracks: await publicTracks(env, origin, list?.results || []),
+    ids: (ids?.results || []).map(row => Number(row.track_id)),
+    limit: limits.favorites,
+  };
+}
+
+async function ownedPlaylist(env, userId, playlistId, lang) {
+  const id = parseId(playlistId);
+  const playlist = id
+    ? await env.DB.prepare("SELECT id, name FROM playlists WHERE id = ? AND tg_user_id = ?").bind(id, userId).first()
+    : null;
+  if (!playlist) throw new UserError(tr(lang, "api.pl_not_found"), 404, "pl_not_found");
+  return playlist;
+}
+
+async function handlePlaylists(env, origin, auth, body, lang) {
+  const { plan } = await currentPlan(env, auth.userId);
+  const limits = limitsFor(env, plan);
+  const action = String(body.action || "list");
+  if (!limits.downloads) {
+    if (action === "list") return { locked: true, playlists: [] };
+    requirePremium(limits, lang);
+  }
+
+  if (action === "list") {
+    const rows = await env.DB.prepare(
+      "SELECT p.id, p.name, (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS total FROM playlists p WHERE p.tg_user_id = ? ORDER BY p.id DESC LIMIT 100"
+    ).bind(auth.userId).all();
+    return {
+      locked: false,
+      limit: limits.playlists,
+      playlists: (rows?.results || []).map(row => ({ id: Number(row.id), name: row.name, count: Number(row.total) || 0 })),
+    };
+  }
+  if (action === "create") {
+    const name = String(body.name || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    if (!name) throw new UserError(tr(lang, "api.pl_name"), 400, "pl_name");
+    const count = Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM playlists WHERE tg_user_id = ?")
+      .bind(auth.userId).first())?.total || 0);
+    if (count >= limits.playlists) throw new UserError(tr(lang, "api.pl_limit", { n: limits.playlists }), 403, "pl_limit");
+    const result = await env.DB.prepare("INSERT INTO playlists (tg_user_id, name, created_at) VALUES (?, ?, ?)")
+      .bind(auth.userId, name, Math.floor(Date.now() / 1000)).run();
+    return { playlist: { id: Number(result?.meta?.last_row_id) || null, name, count: 0 } };
+  }
+
+  const playlist = await ownedPlaylist(env, auth.userId, body.id, lang);
+  if (action === "get") {
+    const rows = await env.DB.prepare(
+      "SELECT t.id, t.title, t.performer, t.duration, (SELECT 1 FROM track_covers c WHERE c.track_id = t.id) AS has_cover FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id WHERE pt.playlist_id = ? ORDER BY pt.added_at DESC, t.id DESC LIMIT 500"
+    ).bind(playlist.id).all();
+    return { playlist: { id: Number(playlist.id), name: playlist.name }, tracks: await publicTracks(env, origin, rows?.results || []) };
+  }
+  if (action === "rename") {
+    const name = String(body.name || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    if (!name) throw new UserError(tr(lang, "api.pl_name"), 400, "pl_name");
+    await env.DB.prepare("UPDATE playlists SET name = ? WHERE id = ? AND tg_user_id = ?").bind(name, playlist.id, auth.userId).run();
+    return { ok: true, name };
+  }
+  if (action === "delete") {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM playlist_tracks WHERE playlist_id = ?").bind(playlist.id),
+      env.DB.prepare("DELETE FROM playlists WHERE id = ? AND tg_user_id = ?").bind(playlist.id, auth.userId),
+    ]);
+    return { ok: true };
+  }
+  if (action === "add") {
+    const trackId = await requireTrack(env, body.trackId, lang);
+    const count = Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM playlist_tracks WHERE playlist_id = ?")
+      .bind(playlist.id).first())?.total || 0);
+    if (count >= limits.playlistTracks) throw new UserError(tr(lang, "api.pl_tracks_limit", { n: limits.playlistTracks }), 403, "pl_tracks_limit");
+    const result = await env.DB.prepare("INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, added_at) VALUES (?, ?, ?)")
+      .bind(playlist.id, trackId, Math.floor(Date.now() / 1000)).run();
+    return { ok: true, added: Number(result?.meta?.changes || 0) > 0 };
+  }
+  if (action === "remove") {
+    const trackId = parseId(body.trackId);
+    if (trackId) await env.DB.prepare("DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?").bind(playlist.id, trackId).run();
+    return { ok: true };
+  }
+  throw new UserError(tr(lang, "api.generic"), 400, "bad_action");
+}
+
+async function handleTracksByIds(env, origin, body) {
+  const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(parseId).filter(Boolean))].slice(0, MAX_IDS_PER_REQUEST);
+  if (!ids.length) return { tracks: [] };
+  const rows = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE id IN (${ids.map(() => "?").join(",")})`)
+    .bind(...ids).all();
+  const byId = new Map((rows?.results || []).map(row => [Number(row.id), row]));
+  const ordered = ids.map(id => byId.get(id)).filter(Boolean);
+  return { tracks: await publicTracks(env, origin, ordered) };
+}
+
+async function handleDownload(env, origin, auth, body, lang) {
+  const { plan } = await currentPlan(env, auth.userId);
+  requirePremium(limitsFor(env, plan), lang);
+  const trackId = await requireTrack(env, body.trackId, lang);
+  const row = await env.DB.prepare(
+    `SELECT ${TRACK_COLUMNS}, file_size, mime_type FROM tracks WHERE id = ?`
+  ).bind(trackId).first();
+  const [track] = await publicTracks(env, origin, [row]);
+  return { track, size: Number(row.file_size) || null, mimeType: row.mime_type || "audio/mpeg", streamUrl: await streamUrlFor(env, origin, trackId) };
+}
+
+async function handleMiniAppApi(request, env, url) {
+  const { response, body, auth, lang } = await authenticateMiniApp(request, env);
+  if (response) return response;
+  const origin = url.origin;
+  const reply = data => jsonResponse(request, data);
+
+  switch (url.pathname) {
+    case "/api/me": return reply(await buildMe(env, auth, lang));
+    case "/api/settings": {
+      const chosen = LANGS.includes(body.lang) ? body.lang : null;
+      if (!chosen) throw new UserError(tr(lang, "api.generic"), 400, "bad_lang");
+      await saveUserLang(env, auth.userId, chosen, true);
+      return reply({ ok: true, lang: chosen });
+    }
+    case "/api/search": return reply({ query: String(body.query || ""), tracks: await publicTracks(env, origin, await searchTracks(env, body.query)) });
+    case "/api/tracks": return reply(await handleTracksByIds(env, origin, body));
+    case "/api/play": return reply(await authorizePlay(env, origin, auth, body.trackId, lang));
+    case "/api/download": return reply(await handleDownload(env, origin, auth, body, lang));
+    case "/api/favorites": return reply(await handleFavorites(env, origin, auth, body, lang));
+    case "/api/playlists": return reply(await handlePlaylists(env, origin, auth, body, lang));
+    case "/api/request": return reply(await createMusicRequest(env, auth, body.query, lang));
+    case "/api/status": return reply(await getSubscription(env, auth.userId));
+    case "/api/create-invoice": {
+      try {
+        return reply(await createInvoice(env, auth.userId, String(body.plan || "").toLowerCase(), lang));
+      } catch (error) {
+        const message = error instanceof UserError ? error.message : tr(lang, "invoice.failed");
+        return jsonResponse(request, { error: message, code: "invoice" }, 409);
+      }
+    }
+    case "/api/cancel": return reply(await cancelSubscription(env, auth.userId, lang));
+    default: return jsonResponse(request, { error: tr(lang, "api.not_found") }, 404);
+  }
+}
+
+const MINI_APP_ROUTES = new Set([
+  "/api/me", "/api/settings", "/api/search", "/api/tracks", "/api/play", "/api/download",
+  "/api/favorites", "/api/playlists", "/api/request", "/api/status", "/api/create-invoice", "/api/cancel",
+]);
 
 async function deriveWebhookSecret(botToken) {
   const digest = await signHmac(new TextEncoder().encode("VKMUSICX Telegram webhook v1"), botToken);
@@ -369,25 +1163,25 @@ function adminAuthorized(request, env) {
 }
 
 async function handleAdmin(request, env, url) {
-  if (!adminAuthorized(request, env)) return textResponse("Доступ запрещён", 401);
+  if (!adminAuthorized(request, env)) return textResponse("Forbidden", 401);
   if (url.pathname === "/_admin/webhook-info" && request.method === "GET") {
     const info = await telegramApi(env, "getWebhookInfo", {});
     return Response.json({ url: info.url || "", pending_update_count: info.pending_update_count || 0, allowed_updates: info.allowed_updates || [], last_error_date: info.last_error_date || null, last_error_message: info.last_error_message || null });
   }
   if (url.pathname === "/_admin/set-webhook" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
-    if (body.confirm !== true) return Response.json({ ok: false, error: "Для подтверждения требуется явное согласие." }, { status: 400 });
+    if (body.confirm !== true) return Response.json({ ok: false, error: "Explicit confirmation is required." }, { status: 400 });
     const previous = await telegramApi(env, "getWebhookInfo", {});
     const webhookUrl = `${url.origin}/telegram/webhook`;
     const result = await telegramApi(env, "setWebhook", {
       url: webhookUrl,
       secret_token: await deriveWebhookSecret(env.BOT_TOKEN),
-      allowed_updates: ["message", "pre_checkout_query", "callback_query"],
+      allowed_updates: ["message", "pre_checkout_query", "channel_post", "callback_query"],
       drop_pending_updates: false,
     });
     return Response.json({ ok: Boolean(result), webhook_url: webhookUrl, previous_url: previous.url || "", previous_pending_updates: previous.pending_update_count || 0 });
   }
-  return textResponse("Страница не найдена", 404);
+  return textResponse("Not found", 404);
 }
 
 export default {
@@ -417,41 +1211,17 @@ export default {
       }
       if (url.pathname === "/setup" && request.method === "GET") return setupPage();
       if (url.pathname.startsWith("/_admin/")) return await handleAdmin(request, env, url);
-      if (url.pathname.startsWith("/api/music/")) {
-        const musicResponse = await handleMusicApi(request, env, url);
-        if (musicResponse) return musicResponse;
+      if (url.pathname === "/terms" && request.method === "GET") {
+        const requested = url.searchParams.get("lang");
+        return textResponse(tr(LANGS.includes(requested) ? requested : "ru", "terms"));
       }
-      if (url.pathname === "/terms" && request.method === "GET") return textResponse(TERMS_TEXT);
-      if (url.pathname === "/api/create-invoice" && request.method === "POST") {
-        if (!env.BOT_TOKEN || !env.DB) return jsonResponse(request, { error: "Платёжный сервис ещё не настроен." }, 503);
-        const body = await request.json();
-        const auth = await verifyInitData(body.initData, env.BOT_TOKEN);
-        if (!auth) return jsonResponse(request, { error: "Сеанс Telegram недействителен. Повторно откройте Mini App в Telegram." }, 401);
-        try {
-          const invoice = await createInvoice(env, auth.userId, String(body.plan || "").toLowerCase());
-          return jsonResponse(request, invoice);
-        } catch (error) {
-          return jsonResponse(request, { error: invoiceErrorMessage(error) }, 409);
-        }
-      }
-      if (url.pathname === "/api/status" && request.method === "POST") {
-        if (!env.BOT_TOKEN || !env.DB) return jsonResponse(request, { error: "Платёжный сервис ещё не настроен." }, 503);
-        const body = await request.json();
-        const auth = await verifyInitData(body.initData, env.BOT_TOKEN);
-        if (!auth) return jsonResponse(request, { error: "Сеанс Telegram недействителен." }, 401);
-        return jsonResponse(request, await getSubscription(env, auth.userId));
-      }
-      if (url.pathname === "/api/cancel" && request.method === "POST") {
-        if (!env.BOT_TOKEN || !env.DB) return jsonResponse(request, { error: "Платёжный сервис ещё не настроен." }, 503);
-        const body = await request.json();
-        const auth = await verifyInitData(body.initData, env.BOT_TOKEN);
-        if (!auth) return jsonResponse(request, { error: "Сеанс Telegram недействителен." }, 401);
-        return jsonResponse(request, await cancelSubscription(env, auth.userId));
-      }
+      if (MINI_APP_ROUTES.has(url.pathname) && request.method === "POST") return await handleMiniAppApi(request, env, url);
+      if (url.pathname === "/api/stream" && (request.method === "GET" || request.method === "HEAD")) return await handleStream(request, env, url);
+      if (url.pathname === "/api/cover" && request.method === "GET") return await handleCover(request, env, url);
       if (url.pathname === "/telegram/webhook" && request.method === "POST") {
         const webhookSecret = env.BOT_TOKEN ? await deriveWebhookSecret(env.BOT_TOKEN) : "";
         if (!webhookSecret || !safeEqual(request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "", webhookSecret)) {
-          return textResponse("Доступ запрещён", 401);
+          return textResponse("Forbidden", 401);
         }
         const update = await request.json();
         const updateId = Number(update.update_id);
@@ -462,22 +1232,21 @@ export default {
         }
         if (update.pre_checkout_query) await answerPreCheckout(env, update.pre_checkout_query);
         else if (update.message?.successful_payment) await recordSuccessfulPayment(env, update.message, updateId);
-        else if (update.callback_query && await handleMusicUpdate(env, update)) { /* handled by music flow */ }
-        else if (update.message) {
-          const handled = await handleMusicUpdate(env, update);
-          if (!handled) await handleMessage(env, update.message);
-        }
+        else if (update.message) await handleMessage(env, update.message);
+        else if (update.callback_query) await handleSubmissionDecision(env, update.callback_query);
+        else if (update.channel_post) await handleChannelPost(env, update.channel_post);
         if (Number.isSafeInteger(updateId)) {
           await env.DB.prepare("INSERT OR IGNORE INTO webhook_updates (update_id, processed_at) VALUES (?, ?)")
             .bind(updateId, Math.floor(Date.now() / 1000)).run();
         }
         return textResponse("ok");
       }
-      return jsonResponse(request, { error: "Страница не найдена" }, 404);
+      return jsonResponse(request, { error: tr("ru", "api.not_found") }, 404);
     } catch (error) {
+      if (error instanceof UserError) return jsonResponse(request, { error: error.message, code: error.code }, error.status);
       console.error("Worker request failed", error?.message || "unknown error");
       if (url.pathname === "/telegram/webhook") return textResponse("Retry", 500);
-      return jsonResponse(request, { error: "Временная ошибка сервиса. Попробуйте позже." }, 500);
+      return jsonResponse(request, { error: tr("ru", "api.generic"), code: "server_error" }, 500);
     }
   },
 };

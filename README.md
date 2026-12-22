@@ -1,81 +1,179 @@
-# MINIAPPVKMUZ — Telegram musiqa platformasi
+# VKMuzPremium — Telegram Mini App и Telegram Stars
 
-Loyiha mavjud VKMuzPremium bot/Mini App va Telegram Stars to‘lov tizimi yoniga musiqa katalogi hamda tinglash imkoniyatlarini qo‘shadi. Foydalanuvchi yuborgan trek avval tarqatish huquqini tasdiqlash va admin moderatsiyasidan o‘tadi; tasdiqlangach bot uni bitta xususiy Telegram kanalga joylaydi. Musiqa fayllari Telegram’da saqlanadi — Cloudflare R2 yoki boshqa pullik fayl ombori ishlatilmaydi.
+Русскоязычный Telegram Mini App для VKMuzPremium: музыка обрабатывается локально в браузере, а цифровые подписки оплачиваются Telegram Stars (`XTR`). В репозитории находятся статический Mini App и Cloudflare Worker с базой D1.
 
-Mini App interfeysi rus tilida. Loyiha kodi mavjud GitHub repozitoriysining `feature/miniappvkmuz-music-platform` branchida.
+## Реализовано
 
-## Tarkibi
+- **PRO — ⭐99 за 30 дней** и **PREMIUM — ⭐299 за 30 дней**; подписки используют ежемесячное автопродление Telegram Stars.
+- Worker проверяет подпись `Telegram.WebApp.initData`, создаёт счёт через Telegram Bot API, подтверждает `pre_checkout_query` и активирует доступ только после `successful_payment` от Telegram.
+- Статус подписки, срок действия и отключение автопродления доступны в Mini App. Бот отвечает на `/start`, `/plan`, `/cancel`, `/terms` и `/paysupport`.
+- Аудиофайл обрабатывается локально; Mini App не отправляет его на сервер.
+- **Музыкальная библиотека на базе Telegram-канала** — поиск, запрос недостающих треков и потоковое воспроизведение (см. раздел ниже).
 
-- **Frontend:** `index.html`, `style.css`, `app.js` — mobilga mos Telegram Mini App: qidiruv, pleyer, navbat, oldingi/keyingi trek, progress, sevimlilar, playlistlar, oxirgi tinglanganlar, musiqa so‘rovi va admin bo‘limlari.
-- **Worker:** `payments-worker/worker.js` hamda `payments-worker/music.js` — mavjud Stars/to‘lov marshrutlari bilan bir Worker’da ishlaydigan musiqa API’si, bot xabarlari va moderatsiya handlerlari.
-- **D1:** `payments-worker/migrations/0001_existing_stars.sql` va `0002_music_platform.sql` — mavjud to‘lov jadvallarini saqlagan holda musiqa, foydalanuvchi, sevimli, playlist, tarix, so‘rov va shikoyat jadvallarini qo‘shadi.
-- **Fayllar:** D1’da Telegram `file_id` va metama’lumot saqlanadi; audio fayl Telegram kanalidan tashqariga ko‘chirilmaydi. Frontend’ga Telegram `file_id` berilmaydi.
+> Для цифровых товаров и услуг внутри Telegram правила Telegram требуют использовать Stars (`XTR`): [официальные правила](https://core.telegram.org/bots/payments-stars).
 
-## Muhim texnik cheklovlar
+## Развертывание в Cloudflare аккаунте Shamsiddinov07xz
 
-Telegram’ning standart Bot API `getFile` yuklab olish limiti 20 MB. 20 MB’dan katta trek Telegram kanalida saqlanishi mumkin, ammo joriy Worker oqimi orqali tinglanmaydi va aniq xato qaytaradi. Bu limitni chetlab o‘tish uchun Telegram Local Bot API serveri yoki alohida ruxsatli streaming manbasi kerak bo‘ladi; R2 ishlatilmaydi. Telegram fayl gateway’ida `Range`/seek xatti-harakati va Telegram WebView’dagi background playback hali haqiqiy telefonda tasdiqlanmagan.
+Команды ниже предназначены для терминала на вашем компьютере. Запускайте их под Cloudflare аккаунтом, которому принадлежит `shamsiddinov07xz.workers.dev`. Токен бота не присылайте в чат и не добавляйте в GitHub.
 
-## Hozir tasdiqlangan holat
+### 1. Скачать репозиторий и войти в нужный Cloudflare аккаунт
 
-- Cloudflare Pages loyihasi `miniappvkmuz` joylangan: `https://miniappvkmuz.pages.dev`.
-- Cloudflare production Worker nomi `vkmuzpremium-stars-payments`; D1 binding `DB` aynan `vkmuzpremium_stars` bazasiga (`f8a289d5-0e8f-442f-8d89-25b142270e5f`) ulangan.
-- Production D1’da musiqiy migration’lar qo‘llangan. Avvalgi `orders` (89 yozuv) va `webhook_updates` (53 yozuv) qatorlari migration’dan keyin saqlangan.
-- Cloudflare Worker’da `BOT_TOKEN`, `CHANNEL_ID`, `ADMIN_IDS`, `STREAM_SECRET` secret nomlari mavjud. Ularning qiymatlarini kodga, GitHub’ga yoki chatga yozmang.
-- Yangi Worker music bundle production’ga hali joylanmagan. GitHub source va Pages mavjudligi production API yangilangan degani emas.
-- Production webhook URL’i Worker’ga mos emas (`webhookMatches: false`). Uni hozircha almashtirmang: eski botning repoda bo‘lmagan boshqa funksiyalari to‘xtashi mumkin. Ushbu repoda mavjud Stars/to‘lov mantiqi saqlangan, biroq tashqi eski serverdagi noma’lum handlerlar haqida kod yo‘q.
+Установите Node.js, затем выполните:
 
-## Wrangler orqali Worker’ni deploy qilish
-
-Bu buyruqlarni Node.js va Git o‘rnatilgan kompyuterda, Cloudflare hisobiga kirish imkoningiz bo‘lganda bajaring. Repozitoriy allaqachon clone qilingan bo‘lsa:
-
-```sh
-git checkout feature/miniappvkmuz-music-platform
-git pull --ff-only origin feature/miniappvkmuz-music-platform
-cd payments-worker
+```bash
+git clone https://github.com/Husniddin2006yil-cell/vkmuzpremium-stars.git
+cd vkmuzpremium-stars/payments-worker
 npx wrangler login
-export CLOUDFLARE_ACCOUNT_ID=fb6fa05c6af66d8cd00be94d13206674
-npx wrangler whoami
-npx wrangler secret list --name vkmuzpremium-stars-payments
+```
+
+В открывшемся браузере войдите именно в Cloudflare аккаунт, где работает Mini App по адресу `https://vkmuzpremium-stars.shamsiddinov07xz.workers.dev/`. Если Wrangler показывает другой аккаунт, не продолжайте — сначала переключите Cloudflare login.
+
+### 2. База D1 уже создана
+
+База `vkmuzpremium_stars` создана в аккаунте `Shamsiddinov07xz@gmail.com's Account`, а её ID уже записан в `payments-worker/wrangler.toml`. **Не создавайте вторую базу и не заменяйте этот ID.**
+
+### 3. Инициализировать таблицы
+
+Для существующей базы `vkmuzpremium_stars` не запускайте `schema.sql` напрямую: миграция `0003_music_v2_compat.sql` сначала сохраняет прежние музыкальные таблицы под именами `legacy_*_v1`, затем переносит одобренные треки, избранное, плейлисты, запросы и историю в новую схему. Таблицы Stars она не меняет. Сейчас миграция только подготовлена и проверена локально; удалённая база не менялась. Выполните локальные тесты из каталога `payments-worker`:
+
+```bash
 npm test
+```
+
+Команду `wrangler d1 migrations apply ... --remote` нельзя запускать до отдельного подтверждения production-изменения. Перед таким шагом нужно ещё раз сверить Cloudflare account и D1 ID в `wrangler.toml`; новую базу создавать нельзя.
+
+### 4. Worker и Secret (production-шаг не выполнен)
+
+Текущий `BOT_TOKEN` Secret и Worker deployment не менялись. Не заменяйте существующий Secret и не запускайте `wrangler deploy` без отдельного подтверждения; секрет не должен попадать в репозиторий, GitHub или сообщения.
+
+Worker создаётся как `vkmuzpremium-stars-payments`; при включённом `workers.dev` ожидаемый адрес — `https://vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev`.
+
+### 5. Опубликовать Mini App обновление
+
+Файл `app.js` уже указывает на этот Worker, а `wrangler.toml` задаёт `/start` кнопке текущий Mini App адрес. Опубликуйте корень репозитория тем же способом, которым был развернут сайт `https://vkmuzpremium-stars.shamsiddinov07xz.workers.dev/`. Если статический сайт подключён к GitHub, выполните redeploy после обновления репозитория.
+
+В BotFather задайте URL Mini App:
+
+```text
+https://vkmuzpremium-stars.shamsiddinov07xz.workers.dev/
+```
+
+### 6. Проверить backend и Telegram
+
+Откройте:
+
+```text
+https://vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev/health
+https://vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev/health?check=telegram
+```
+
+Второй адрес выполняет read-only диагностику D1, токена через `getMe` и текущего webhook; он ничего не переключает. Ожидается `configured: true`, корректный username бота и `database: true`.
+
+Если `webhookMatches` равно `false`, откройте `/setup` на Worker адресе. Сначала проверьте действующий webhook; переключайте его только если готовы заменить предыдущий webhook этого бота. Не подтверждайте переключение, если старый сервер ещё должен принимать обновления.
+
+После совпадения webhook откройте Mini App **в Telegram** и проверьте сначала статусы `/health`, затем покупку ⭐99/⭐299. Stars — реальные платежи. Локальные тесты деньги не списывают.
+
+## Музыкальная библиотека (поиск → запрос → канал → плеер)
+
+Как это работает:
+
+1. Музыка хранится в вашем Telegram-канале как обычные аудиопосты. Бот должен быть **администратором канала**: тогда он получает каждый новый аудиопост (`channel_post`) и записывает название, исполнителя и `file_id` в таблицу `tracks` базы D1.
+2. В Mini App пользователь вводит название — Worker ищет по таблице `tracks` (`/api/search`). Пустой запрос показывает последние добавленные треки. Нажатие на трек запускает его в плеере; эффекты баса и 8D работают и с треками из библиотеки.
+3. Если трека нет, появляется кнопка **«Запросить трек»** (`/api/request`). Запрос сохраняется в `music_requests` и приходит в личные сообщения администраторам из `ADMIN_IDS`. Лимит запросов в сутки: FREE — 3, PRO — 10, PREMIUM — 30 (запросы PREMIUM попадают в начало `/requests`).
+4. Администратор просто **пересылает аудиофайл боту в личный чат** — бот публикует его в канале и добавляет в библиотеку. Можно и вручную выложить аудио в канал: оно проиндексируется само.
+5. Как только в библиотеке появляется трек, совпадающий с открытым запросом, бот пишет пользователю «Ваш запрос выполнен».
+
+Команда `/requests` (только для администраторов) показывает открытые запросы.
+
+Воспроизведение идёт через Worker (`/api/stream`): он получает файл у Telegram и отдаёт его плееру с поддержкой перемотки. Ссылка на трек подписана токеном и действует 6 часов. Токен бота наружу не попадает.
+
+### Настройка
+
+1. Создайте канал, добавьте бота администратором (достаточно права публиковать сообщения).
+2. Узнайте числовой ID канала (вида `-1001234567890`) и свой Telegram ID.
+3. В `payments-worker/wrangler.toml` раскомментируйте и заполните:
+
+   ```toml
+   CHANNEL_ID = "-1001234567890"
+   ADMIN_IDS = "123456789"
+   ```
+
+4. Для существующей базы в будущем предусмотрена миграция `0003_music_v2_compat.sql` через Wrangler migrations. Она архивирует старые музыкальные таблицы с суффиксом `_v1`, переносит одобренные треки и связанные пользовательские данные, а Stars таблиц не касается. На этом этапе не запускайте удалённую миграцию или deployment:
+
+   ```bash
+   cd payments-worker
+   npm test
+   ```
+
+5. **Обновите webhook**, чтобы бот начал получать посты канала: откройте `/setup` на адресе Worker, проверьте текущий webhook и подключите заново. Список событий включает `channel_post` и `callback_query`.
+6. Опубликуйте `index.html`, `style.css`, `app.js`, `i18n.js`, `offline.js` и `sw.js` (**`sw.js` — в корень сайта**, рядом с `index.html`).
+7. По желанию в `[vars]` можно задать `FREE_DAILY_PLAYS` — число уникальных треков в сутки для FREE (по умолчанию 20).
+
+### Треки от пользователей (с одобрением администратора)
+
+1. Пользователь присылает боту **аудиофайл** (как музыку, не как документ; до 20 МБ; не больше 5 в сутки).
+2. Бот сохраняет заявку (таблица `audio_submissions`, статус `pending`) и отправляет трек **каждому администратору** из `ADMIN_IDS` с кнопками **«Одобрить» / «Отклонить»**.
+3. «Одобрить» — бот публикует трек в **приватный канал** (`CHANNEL_ID`) и добавляет его в каталог Mini App; пользователю приходит уведомление на его языке. Если у пользователя был открытый запрос на этот трек, он закрывается.
+4. «Отклонить» — в канал ничего не попадает, пользователю приходит отказ.
+5. Решение принимается один раз: повторное нажатие или нажатие вторым администратором ничего не публикует. Если публикация в канал не удалась, заявка остаётся на рассмотрении.
+
+Аудио, присланное самим администратором, публикуется сразу, без заявки.
+
+**Важно:** для кнопок нужно обновить webhook (`/setup`) — в списке событий теперь есть `callback_query`. Каждый администратор должен хотя бы раз открыть бота (`/start`), иначе бот не сможет написать ему первым.
+
+### Обновление существующей базы
+
+Миграция `0003_music_v2_compat.sql` проверяется на копии фактической схемы `0001_existing_stars.sql` + `0002_music_platform.sql`: платёжные таблицы остаются побайтно неизменными, старые музыкальные таблицы сохраняются как `legacy_*_v1`, а поддерживаемые данные переносятся в новую схему. Дополнительно тестируются архивные фикстуры из `test/fixtures/`.
+
+### Ограничения
+
+- Bot API отдаёт файлы размером **до 20 МБ**. Более крупные аудио проиндексируются, но воспроизвести их не получится.
+- Бот не видит посты, опубликованные в канале **до** того, как его добавили. Старые треки нужно один раз переслать боту в личку (или заново выложить в канал).
+- Выкладывайте в канал только ту музыку, на которую у вас есть права: сервис воспроизводит ровно то, что опубликовано в канале.
+
+## Тарифы и возможности
+
+| | FREE | PRO | PREMIUM |
+|---|---|---|---|
+| Прослушивание | 20 уникальных треков в сутки | без лимита | без лимита |
+| Запросы треков в сутки | 3 | 10 | 30 (с приоритетом) |
+| Избранное | 20 | 100 | 1000 |
+| Плейлисты | — | — | до 50 (по 500 треков) |
+| Офлайн-загрузки | — | — | да |
+| Эффекты | бас, 8D | бас, 8D | + макс. бас, реверб |
+
+Дополнительно: обложки треков, «Продолжить слушать» и недавние, управление с экрана блокировки (Media Session), три языка интерфейса и бота — **русский, English, O'zbekcha** (язык берётся из выбора пользователя, иначе из языка Telegram).
+
+Офлайн-загрузки хранятся в Cache Storage Mini App. После окончания PREMIUM они не удаляются, но блокируются. Бесплатные 8D и обычный бас можно сделать платными флагом `GATE_BASIC_EFFECTS` в `app.js`. Ограничения прав проверяет Worker; закрытие эффектов в плеере — клиентское.
+
+Честные ограничения: на некоторых версиях Telegram для iOS service worker недоступен (загрузки работают в рамках сессии); фоновое воспроизведение зависит от веб-вью Telegram; файлы > 20 МБ не загружаются.
+
+## Структура
+
+```text
+index.html  style.css  app.js  i18n.js  offline.js  sw.js
+payments-worker/
+  worker.js  texts.js  schema.sql  wrangler.toml
+  test/   (юнит, интеграционные на SQLite, переводы)
+  e2e/    (браузерные сценарии Chromium)
+```
+
+## Локальные проверки
+
+В каталоге `payments-worker`:
+
+```bash
+npm test          # Worker, SQLite, заявки на треки, миграция, переводы
+npm run test:e2e  # 11 браузерных сценариев (нужен Playwright + Chromium)
 npx wrangler deploy --dry-run
-npx wrangler deploy
 ```
 
-Windows PowerShell’da akkaunt ID’sini quyidagicha belgilang:
+Тесты имитируют Bot API и D1; они не списывают Stars и не обращаются к настоящим пользователям.
 
-```powershell
-$env:CLOUDFLARE_ACCOUNT_ID = "fb6fa05c6af66d8cd00be94d13206674"
-```
+## Безопасность
 
-Davom etishdan oldin `wrangler whoami` kerakli Cloudflare hisobini ko‘rsatishini tasdiqlang. `secret list` faqat nomlarni chiqaradi; unda `BOT_TOKEN`, `CHANNEL_ID`, `ADMIN_IDS`, `STREAM_SECRET` bo‘lishi kerak. Dry-run’da `DB` bindingi `vkmuzpremium_stars` bazasiga, `MINI_APP_URL` esa `https://miniappvkmuz.pages.dev` manziliga qarashini tekshiring. Hisob, binding yoki secret nomlari kutilgandek bo‘lmasa, deployni to‘xtating. Secret qiymatlarini terminal natijasi, GitHub yoki chatga ko‘chirmang. Ushbu deploy uchun D1 migration’ni qayta qo‘llash shart emas.
-
-Deploydan keyin secret nomlarini yana tekshirib, quyidagi read-only diagnostikani bajaring:
-
-```sh
-npx wrangler secret list --name vkmuzpremium-stars-payments
-curl -fsS 'https://vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev/health?check=telegram'
-curl -i -X POST 'https://vkmuzpremium-stars-payments.shamsiddinov07xz.workers.dev/api/music/catalog' \
-  -H 'Content-Type: application/json' --data '{"initData":"invalid"}'
-```
-
-Oxirgi so‘rov `401` qaytarishi kutiladi: musiqa API javob beryapti va noto‘g‘ri Telegram sessiyasini rad etyapti. `/health?check=telegram` webhook manzilini ham o‘qib tekshiradi, lekin uni o‘zgartirmaydi.
-
-## Webhook va haqiqiy Telegram sinovi
-
-Foydalanuvchi botga audio yuborganda musiqa moderatsiyasi ishlashi uchun `message` va `callback_query` yangilanishlari Worker handleriga yetib kelishi kerak. Hozirgi production webhook boshqa manzilga yo‘nalgan. **Webhook’ni ko‘r-ko‘rona o‘zgartirmang.** Avval eski bot serverining barcha funksiyalari aniqlanib, Worker’da saqlangani yoki muqobil ravishda birga ishlashi isbotlansin; keyin webhook o‘zgarishi alohida tekshiriladi.
-
-Production sinovlar ketma-ketligi: Mini App’ni Telegram’da ochish; qidiruv va pleyerni tekshirish; test audio yuborib huquq tasdig‘ini berish; admin sifatida tasdiqlab kanalga joylash; katalogda ko‘rinishini tekshirish; sevimli/playlist/tarix/so‘rovlarni tekshirish. Bular haqiqiy bot, admin hisobi va telefon orqali bajarilishi kerak. Mock testlar yoki brauzerdagi ko‘rinish haqiqiy Telegram sinovining o‘rnini bosmaydi.
-
-## Lokal testlar
-
-`payments-worker` ichida:
-
-```sh
-npm test
-node --check worker.js
-node --check music.js
-node --check ../app.js
-npx wrangler deploy --dry-run
-```
-
-Hozirgi avtomatik testlar: **11 ta o‘tdi**. Ular Mini App initData tekshiruvi, to‘lov regressiyasi, takroriy payment yangilanishi, katalogdagi maxfiy file ID’lar, admin huquqi, qidiruv transliteratsiyasi va 20 MB’dan katta audio cheklovini qamrab oladi. Haqiqiy Telegram webhook, audio oqimi, kanalga post, iOS/Android seek va background playback sinovi alohida talab qilinadi.
+- Не добавляйте bot token, `.env`, приватные ключи или платёжные данные в Git.
+- `BOT_TOKEN` хранится только в Cloudflare Worker Secret.
+- Поиск и запросы требуют подписанный `initData` Telegram; ссылки на потоковое воспроизведение подписаны и ограничены по времени.
+- Сначала проверьте текущий webhook перед заменой: у бота может быть другой активный сервер.
+- Публичный health endpoint не выводит секреты.

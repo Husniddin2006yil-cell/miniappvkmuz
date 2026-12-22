@@ -4,7 +4,13 @@ compatibility_date = "2026-10-02"
 workers_dev = true
 
 [vars]
-MINI_APP_URL = "https://miniappvkmuz.pages.dev"
+MINI_APP_URL = "https://vkmuzpremium-stars.shamsiddinov07xz.workers.dev"
+# Музыкальный канал: числовой ID (-100...) или @username. Бот должен быть администратором канала.
+# CHANNEL_ID = "-1001234567890"
+# Telegram ID администраторов через запятую: им приходят запросы на треки.
+# ADMIN_IDS = "123456789"
+# Лимит прослушиваний FREE в сутки (по умолчанию 20):
+# FREE_DAILY_PLAYS = "20"
 
 [[d1_databases]]
 binding = "DB"
