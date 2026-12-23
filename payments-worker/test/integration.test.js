@@ -75,8 +75,8 @@ it("/api/me creates the account view, remembers the language and rejects unknown
   assert.equal(first.status, 200);
   assert.equal(first.body.plan, "free");
   assert.equal(first.body.lang, "uz");
-  assert.deepEqual(first.body.limits, { dailyPlays: 20, dailyRequests: 3, favorites: 20, playlists: 0, playlistTracks: 0, downloads: false });
-  assert.deepEqual(first.body.usage, { playsToday: 0, requestsToday: 0, favorites: 0 });
+  assert.deepEqual(first.body.limits, { dailyPlays: null, dailyRequests: 3, favorites: 20, playlists: 0, playlistTracks: 0, downloads: false });
+  assert.deepEqual(first.body.usage, { requestsToday: 0, favorites: 0 });
 
   const changed = await api(env, "/api/settings", user, { lang: "en" });
   assert.deepEqual(changed.body, { ok: true, lang: "en" });
@@ -86,48 +86,25 @@ it("/api/me creates the account view, remembers the language and rejects unknown
   assert.equal(bad.status, 400);
 });
 
-it("free plan: 20 distinct tracks per day, replays are free, the 21st is blocked in the user's language", async t => {
-  const { db, env } = setup(t);
-  addTracks(db, 22);
-  const user = { id: 2, language_code: "uz" };
-
-  for (let i = 1; i <= 20; i++) {
-    const play = await api(env, "/api/play", user, { trackId: i });
-    assert.equal(play.status, 200, `track ${i}`);
-    assert.equal(play.body.remaining, 20 - i);
-    assert.match(play.body.streamUrl, /\/api\/stream\?id=\d+&t=/);
-  }
-  const replay = await api(env, "/api/play", user, { trackId: 1 });
-  assert.equal(replay.status, 200);
-  assert.equal(replay.body.remaining, 0);
-
-  const blocked = await api(env, "/api/play", user, { trackId: 21 });
-  assert.equal(blocked.status, 429);
-  assert.equal(blocked.body.code, "play_limit");
-  assert.match(blocked.body.error, /Kunlik tinglash limiti \(20\)/);
-
-  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM play_log WHERE tg_user_id = '2'").get().n, 20);
-  assert.equal((await api(env, "/api/me", user)).body.usage.playsToday, 20);
-  assert.equal((await api(env, "/api/play", user, { trackId: 9999 })).status, 404);
-});
-
-it("the free limit can be changed with FREE_DAILY_PLAYS and PRO listens without a limit", async t => {
+it("free plan: listening is unlimited — 30 distinct tracks, replays, any plan, even with the old FREE_DAILY_PLAYS setting", async t => {
   const { db, env } = setup(t, { FREE_DAILY_PLAYS: "2" });
-  addTracks(db, 5);
-  const free = { id: 3 };
-  assert.equal((await api(env, "/api/play", free, { trackId: 1 })).status, 200);
-  assert.equal((await api(env, "/api/play", free, { trackId: 2 })).status, 200);
-  const third = await api(env, "/api/play", free, { trackId: 3 });
-  assert.equal(third.status, 429);
-  assert.match(third.body.error, /\(2\)/);
-
-  giveSubscription(db, 4, "pro");
-  for (let i = 1; i <= 5; i++) {
-    const play = await api(env, "/api/play", { id: 4 }, { trackId: i });
-    assert.equal(play.status, 200);
-    assert.equal(play.body.remaining, null);
+  addTracks(db, 30);
+  const user = { id: 2, language_code: "uz" };
+  for (let round = 0; round < 2; round++) {
+    for (let i = 1; i <= 30; i++) {
+      const play = await api(env, "/api/play", user, { trackId: i });
+      assert.equal(play.status, 200, `round ${round} track ${i}`);
+      assert.equal(play.body.remaining, null);
+      assert.match(play.body.streamUrl, /\/api\/stream\?id=\d+&t=/);
+    }
   }
-  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM play_log WHERE tg_user_id = '4'").get().n, 0);
+  assert.equal((await api(env, "/api/play", user, { trackId: 9999 })).status, 404);
+  const me = (await api(env, "/api/me", user)).body;
+  assert.equal(me.limits.dailyPlays, null);
+  assert.equal(me.plan, "free");
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM play_log").get().n, 0, "старый счётчик больше не ведётся");
+  giveSubscription(db, 4, "pro");
+  assert.equal((await api(env, "/api/play", { id: 4 }, { trackId: 1 })).status, 200);
 });
 
 it("an expired subscription falls back to the free plan", async t => {

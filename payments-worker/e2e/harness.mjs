@@ -79,23 +79,27 @@ export async function startHarness({ extraEnv = {}, tracks = 3 } = {}) {
 }
 
 // Подставляет Telegram.WebApp в страницу до загрузки скриптов приложения.
-export async function openApp(browser, harness, { user = { id: 777, first_name: "Test", language_code: "ru" }, context: existing } = {}) {
+export async function openApp(browser, harness, { user = { id: 777, first_name: "Test", language_code: "ru" }, context: existing, startParam = "", adsStub = false } = {}) {
   const context = existing || await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: [] });
   const initData = await signedInitData(user);
   await context.route("https://telegram.org/**", route => route.fulfill({ contentType: "text/javascript", body: "" }));
-  await context.addInitScript(({ initData, user, origin }) => {
+  await context.addInitScript(({ initData, user, origin, startParam, adsStub }) => {
     window.VKMX_API_URL = origin;
     window.__popups = [];
     window.__invoices = [];
+    window.__links = [];
+    if (adsStub) window.CleanAds = { init() { return { show: () => Promise.resolve() }; }, banner({ placementId, container }) { window.__banner = placementId; container.innerHTML = "<div id=\"fakeBannerAd\" style=\"height:50px\"></div>"; } };
+    if (adsStub) window.Adsgram = { init() { return { show: () => Promise.resolve({ done: true }) }; } };
     window.Telegram = { WebApp: {
-      initData, initDataUnsafe: { user },
+      initData, initDataUnsafe: { user, start_param: startParam },
+      openTelegramLink(url) { window.__links.push(url); },
       ready() {}, expand() {}, setHeaderColor() {}, setBackgroundColor() {},
       HapticFeedback: { impactOccurred() {} },
       BackButton: { show() {}, hide() {}, onClick() {} },
       showPopup(params, cb) { window.__popups.push(params); setTimeout(() => cb && cb("ok"), 0); },
       openInvoice(url, cb) { window.__invoices.push(url); setTimeout(() => cb("cancelled"), 0); },
     } };
-  }, { initData, user, origin: harness.origin });
+  }, { initData, user, origin: harness.origin, startParam, adsStub });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(String(error)));

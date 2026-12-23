@@ -239,7 +239,7 @@ test("stream proxies Telegram audio with Range support and rejects bad tokens", 
   const play = await worker.fetch(jsonRequest("/api/play", { initData: await signedInitData(), trackId: 5 }), env);
   assert.equal(play.status, 200);
   const { streamUrl, remaining } = await play.json();
-  assert.equal(remaining, 19);
+  assert.equal(remaining, null);
   assert.match(streamUrl, /^https:\/\/worker\.test\/api\/stream\?id=5&t=\d+\./);
 
   const seen = [];

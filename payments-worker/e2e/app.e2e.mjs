@@ -12,6 +12,7 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const results = [];
 async function scenario(name, fn) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const started = Date.now();
   try {
     await fn();
@@ -113,21 +114,18 @@ await scenario("избранное: сердце в плеере, список �
   } finally { await h.close(); }
 });
 
-await scenario("бесплатный лимит прослушиваний: шторка PREMIUM вместо третьего трека", async () => {
-  const h = await startHarness({ extraEnv: { FREE_DAILY_PLAYS: "2" }, tracks: 3 });
+await scenario("бесплатное прослушивание без лимита: пять разных треков подряд, шторка лимита не появляется", async () => {
+  const h = await startHarness({ extraEnv: { FREE_DAILY_PLAYS: "2" }, tracks: 5 });
   try {
     const { page } = await openApp(browser, h);
     await page.waitForSelector("#homeList .track-row");
-    for (const n of [1, 2]) {
+    for (const n of [1, 2, 3, 4, 5]) {
       await page.click(`#homeList .track-row:nth-child(${n}) .track-main`);
       await page.waitForFunction(() => document.getElementById("npStatus").textContent === "");
     }
-    await page.click("#homeList .track-row:nth-child(3) .track-main");
-    await page.waitForSelector("#sheet.open");
-    assert.match(await page.textContent("#sheetHead"), /лимит|Лимит/i);
-    await shot(page, "05-upsell");
-    await page.click("#sheetBody .primary-btn");
-    await page.waitForSelector("#view-premium.active");
+    assert.equal(await page.isVisible("#sheet.open"), false);
+    await go(page, "premium");
+    assert.match(await page.textContent("#userUsage"), /без ограничений|Прослушивание без/i);
   } finally { await h.close(); }
 });
 
@@ -272,6 +270,153 @@ await scenario("покупка: кнопка тарифа создаёт счё�
     assert.equal(await page.evaluate(() => window.__invoices[0]), "https://t.me/$invoice_test");
     fake.restore();
   } finally { await h.close().catch(() => {}); }
+});
+
+await scenario("ссылка t.me/bot/app?startapp=t2 открывает именно этот трек; кнопка «Поделиться» даёт такую же ссылку", async () => {
+  const h = await startHarness();
+  try {
+    const { page } = await openApp(browser, h, { startParam: "t2" });
+    await page.waitForFunction(() => { const a = document.getElementById("audioPlayer"); return !a.paused && a.currentTime > 0.2; }, null, { timeout: 8000 });
+    assert.match(await page.textContent("#npTitle"), /Shape of You/);
+    await page.click("#npShare");
+    const links = await page.evaluate(() => window.__links);
+    assert.equal(links.length, 1);
+    assert.ok(decodeURIComponent(links[0]).includes("https://t.me/VkMuzicXbot/VkMuzicX?startapp=t2"), links[0]);
+  } finally { await h.close(); }
+});
+
+await scenario("обложка по умолчанию: у треков без картинки единый рисунок", async () => {
+  const h = await startHarness();
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    const bg = await page.evaluate(() => getComputedStyle(document.querySelector("#homeList .track-cover")).backgroundImage);
+    assert.match(bg, /data:image\/svg\+xml/);
+    await shot(page, "20-default-cover");
+  } finally { await h.close(); }
+});
+
+await scenario("профиль: статистика, реферальная ссылка, пакеты 7/30/90; админ-кнопка скрыта у обычного пользователя", async () => {
+  const h = await startHarness({ extraEnv: { ADMIN_IDS: "1" } });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    await page.click("#homeList .track-main");
+    await page.waitForFunction(() => !document.getElementById("audioPlayer").paused, null, { timeout: 8000 });
+    await go(page, "premium");
+    await page.waitForFunction(() => document.getElementById("refStats").textContent.length > 0);
+    assert.equal(await page.inputValue("#refLink"), "https://t.me/VkMuzicXbot?start=r777");
+    await page.waitForFunction(() => document.querySelector("#statsGrid .stat-tile"));
+    assert.match(await page.textContent("#pack7"), /15/);
+    assert.match(await page.textContent("#pack90"), /749/);
+    assert.equal(await page.isVisible("#adminOpenBtn"), false);
+    assert.equal(await page.isVisible("#adsCard"), false, "реклама выключена без ADSGRAM_BLOCK_ID");
+    await shot(page, "21-profile-growth");
+    await page.click("#pack7");
+    await page.waitForFunction(() => window.__invoices.length === 1, null, { timeout: 8000 });
+  } finally { await h.close(); }
+});
+
+await scenario("реклама: 10 просмотров за день → 7 дней Premium", async () => {
+  const h = await startHarness({ extraEnv: { CLEANADS_PLACEMENT_ID: "pl_test", ADS_MIN_SECONDS: "0", CLEANADS_TEST: "1" } });
+  try {
+    const { page } = await openApp(browser, h, { adsStub: true });
+    await page.waitForSelector("#homeList .track-row");
+    await go(page, "premium");
+    await page.waitForSelector("#adsCard:not([hidden])");
+    for (let i = 1; i <= 10; i++) {
+      await page.click("#adsBtn");
+      await page.waitForFunction(n => document.getElementById("adsCount").textContent.startsWith(`${n} /`) || /!|🎉/.test(document.getElementById("toast")?.textContent || "") || document.getElementById("adsBtn").hidden, i, { timeout: 8000 });
+    }
+    await page.waitForFunction(() => document.getElementById("adsBtn").hidden, null, { timeout: 8000 });
+    await page.waitForFunction(() => /Premium|PREMIUM/.test(document.getElementById("userStatus").textContent));
+    await shot(page, "22-ads-reward");
+  } finally { await h.close(); }
+});
+
+await scenario("админ-панель: администратор видит статистику и размещает рекламу, баннер видят бесплатные", async () => {
+  const h = await startHarness({ extraEnv: { ADMIN_IDS: "777" } });
+  try {
+    const { page, context } = await openApp(browser, h);
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    await context.route("https://example.com/**", route => route.fulfill({ contentType: "image/png", body: png }));
+    await page.waitForSelector("#homeList .track-row");
+    await go(page, "premium");
+    await page.waitForSelector("#adminOpenBtn:not([hidden])");
+    await page.click("#adminOpenBtn");
+    await page.waitForFunction(() => document.querySelectorAll("#adminStats .stat-tile").length >= 10);
+    await page.fill("#adTitle", "Promo");
+    await page.fill("#adMedia", "https://example.com/banner.png");
+    await page.fill("#adLink", "https://example.com");
+    await page.click("#adAdd");
+    await page.waitForSelector("#adminAds .admin-row");
+    await shot(page, "23-admin");
+    await go(page, "home");
+    await page.waitForSelector("#adBanner:not([hidden])");
+    assert.equal(await page.textContent("#adBannerTitle"), "Promo");
+  } finally { await h.close(); }
+});
+
+await scenario("баннер CleanAds на главной у бесплатных; обычное воспроизведение идёт без AudioContext (фон/блокировка экрана)", async () => {
+  const h = await startHarness({ extraEnv: { CLEANADS_BANNER_PLACEMENT_ID: "pl_banner_test", CLEANADS_PLACEMENT_ID: "pl_test" } });
+  try {
+    const { page } = await openApp(browser, h, { adsStub: true });
+    await page.waitForSelector("#homeList .track-row");
+    await page.waitForSelector("#cleanBanner:not([hidden]) #fakeBannerAd");
+    assert.equal(await page.evaluate(() => window.__banner), "pl_banner_test");
+    await page.click("#homeList .track-main");
+    await page.waitForFunction(() => { const a = document.getElementById("audioPlayer"); return !a.paused && a.currentTime > 0.2; }, null, { timeout: 8000 });
+    assert.equal(await page.evaluate(() => audioCtx === null), true, "без эффектов Web Audio не используется");
+  } finally { await h.close(); }
+});
+
+await scenario("Internet Archive: поиск по кнопке, лицензия в результате, полный трек играет, основной поиск не ломается", async () => {
+  const h = await startHarness();
+  const realFetch = globalThis.fetch;
+  const CC = "https://creativecommons.org/licenses/by/4.0/";
+  globalThis.fetch = async (input, init) => {
+    const u = String(typeof input === "string" ? input : input.url);
+    if (u.startsWith("https://archive.org/advancedsearch.php")) return Response.json({ response: { docs: [{ identifier: "open-band", title: "Open Album", creator: "Open Band", licenseurl: CC }] } });
+    if (u.startsWith("https://archive.org/metadata/open-band")) return Response.json({ metadata: { title: "Open Album", creator: "Open Band", licenseurl: CC }, files: [{ name: "full song.mp3", format: "VBR MP3", length: "187.5", title: "Full Song" }] });
+    if (u.startsWith("https://archive.org/download/")) return new Response("ID3", { status: 206, headers: { "content-type": "audio/mpeg" } });
+    return realFetch(input, init);
+  };
+  try {
+    const { page, context } = await openApp(browser, h);
+    const wav = Buffer.alloc(44 + 24000, 128);
+    wav.write("RIFF", 0); wav.writeUInt32LE(36 + 24000, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(24000, 40);
+    await context.route("https://archive.org/download/**", route => route.fulfill({ status: 200, contentType: "audio/wav", body: wav }));
+    await page.waitForSelector("#homeList .track-row");
+    await go(page, "search");
+    await page.fill("#searchInput", "open band");
+    await page.waitForSelector("#iaBlock:not([hidden])");
+    await page.click("#iaBtn");
+    await page.waitForSelector("#iaList .track-row");
+    const row = await page.textContent("#iaList .track-row");
+    assert.match(row, /Full Song/);
+    assert.match(row, /Open Band/);
+    assert.match(row, /CC BY/);
+    assert.match(row, /3:07|3:08/);
+    await page.click("#iaList .track-main");
+    await page.waitForFunction(() => { const a = document.getElementById("audioPlayer"); return !a.paused && a.currentTime > 0.3; }, null, { timeout: 8000 });
+    assert.match(await page.evaluate(() => document.getElementById("audioPlayer").src), /^https:\/\/archive\.org\/download\/open-band\/full%20song\.mp3$/);
+    await shot(page, "24-archive");
+  } finally { globalThis.fetch = realFetch; await h.close(); }
+});
+
+await scenario("Premium (бонусные дни): баннер CleanAds и свои объявления скрыты", async () => {
+  const h = await startHarness({ extraEnv: { CLEANADS_BANNER_PLACEMENT_ID: "pl_banner_test", CLEANADS_PLACEMENT_ID: "pl_test" } });
+  try {
+    h.db.sqlite.prepare("INSERT INTO ads (kind, title, media_url, link_url, active, created_at) VALUES ('image','A','https://example.com/a.png','',1,1)").run();
+    h.db.sqlite.prepare("INSERT INTO bonus_premium (tg_user_id, expires_at) VALUES ('777', ?)").run(Math.floor(Date.now() / 1000) + 86400);
+    const { page } = await openApp(browser, h, { adsStub: true });
+    await page.waitForSelector("#homeList .track-row");
+    await page.waitForTimeout(600);
+    assert.equal(await page.isVisible("#cleanBanner"), false);
+    assert.equal(await page.isVisible("#adBanner"), false);
+    assert.equal(await page.evaluate(() => window.__banner === undefined), true, "SDK баннера не вызывался");
+  } finally { await h.close(); }
 });
 
 await browser.close();
