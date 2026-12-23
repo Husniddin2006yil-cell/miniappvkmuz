@@ -94,8 +94,14 @@ function itemTracks(item, meta) {
       performer: String(file.creator || first(metadata.creator) || first(item.creator) || "").slice(0, 120),
       duration,
       license,
+      licenseUrl: String(metadata.licenseurl || item.licenseurl || ""),
       pageUrl: `https://archive.org/details/${item.identifier}`,
       streamUrl: streamUrl(item.identifier, file.name),
+      source: "Internet Archive",
+      sourceKey: "ia",
+      quality: String(file.format || "MP3").slice(0, 80),
+      fileSize: Number(file.size) || null,
+      external: true,
       _name: file.name,
     });
   }

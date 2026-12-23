@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
+import { installEmptyOpenCatalogs } from "./helpers/open-catalogs.js";
+
+test.beforeEach(t => installEmptyOpenCatalogs(t));
 
 const BOT_TOKEN = "local_test_token_for_mock_requests_only";
 const encoder = new TextEncoder();

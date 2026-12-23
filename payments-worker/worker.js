@@ -1,6 +1,7 @@
 import { LANGS, LOCALES, normalizeLang, botText as tr } from "./texts.js";
 import { createGrowth, packPrices } from "./growth.js";
-import { searchArchive } from "./archive.js";
+import { cleanQuery, searchArchive } from "./archive.js";
+import { searchCcMixter } from "./ccmixter.js";
 
 const PLANS = {
   pro: { name: "PRO", stars: 99 },
@@ -516,6 +517,82 @@ async function handleStream(request, env, url) {
   return new Response(upstream.body, { status: upstream.status, headers });
 }
 
+function validateExternalTarget(source, upstreamUrl, pageUrl) {
+  try {
+    const media = new URL(upstreamUrl);
+    const page = new URL(pageUrl);
+    if (media.protocol !== "https:" || page.protocol !== "https:" || media.username || media.password || page.username || page.password || media.search || media.hash || page.search || page.hash) return false;
+    if (source === "ia") {
+      const parts = decodeURIComponent(media.pathname).split("/").filter(Boolean);
+      return media.hostname === "archive.org" && page.hostname === "archive.org" &&
+        /^\/details\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/?$/.test(page.pathname) &&
+        parts.length >= 3 && parts[0] === "download" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(parts[1]) &&
+        parts.slice(2).every(part => part && part !== "." && part !== ".." && /^[\p{L}\p{N}._() -]+$/u.test(part)) && /\.mp3$/i.test(parts.at(-1));
+    }
+    if (source === "ccmixter") {
+      return media.hostname === "ccmixter.org" && page.hostname === "ccmixter.org" &&
+        /^\/content\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.() -]+\.mp3$/i.test(decodeURIComponent(media.pathname)) &&
+        /^\/files\/[A-Za-z0-9_.-]+\/\d+\/?$/.test(page.pathname);
+    }
+    return false;
+  } catch { return false; }
+}
+
+async function createExternalStreamUrl(env, origin, source, upstreamUrl, pageUrl) {
+  if (!validateExternalTarget(source, upstreamUrl, pageUrl)) throw new UserError("Invalid audio source", 400, "invalid_source");
+  const payload = `${source}\n${upstreamUrl}\n${pageUrl}`;
+  const exp = Math.floor(Date.now() / 1000) + STREAM_TOKEN_TTL;
+  const token = await signToken(await tokenKey(env.BOT_TOKEN), "external-stream", payload, exp);
+  const link = new URL("/api/external-stream", origin);
+  link.searchParams.set("source", source);
+  link.searchParams.set("url", upstreamUrl);
+  link.searchParams.set("page", pageUrl);
+  link.searchParams.set("t", token);
+  return link.toString();
+}
+
+async function createExternalSourceProof(env, source, upstreamUrl, pageUrl) {
+  const payload = `${source}\n${upstreamUrl}\n${pageUrl}`;
+  const exp = Math.floor(Date.now() / 1000) + 30 * 86_400;
+  return signToken(await tokenKey(env.BOT_TOKEN), "external-proof", payload, exp);
+}
+
+async function handleExternalStream(request, env, url) {
+  if (!env.BOT_TOKEN) return textResponse("Service is not configured", 503);
+  const source = url.searchParams.get("source") || "";
+  const upstreamUrl = url.searchParams.get("url") || "";
+  const pageUrl = url.searchParams.get("page") || "";
+  if (!validateExternalTarget(source, upstreamUrl, pageUrl)) return textResponse("Forbidden", 403);
+  const payload = `${source}\n${upstreamUrl}\n${pageUrl}`;
+  if (!(await verifyToken(env, "external-stream", payload, url.searchParams.get("t")))) return textResponse("Forbidden", 403);
+
+  const headersIn = new Headers({ Accept: "audio/mpeg" });
+  const range = request.headers.get("Range");
+  if (range) headersIn.set("Range", range);
+  if (source === "ccmixter") headersIn.set("Referer", pageUrl);
+  let upstream;
+  try {
+    upstream = await fetch(upstreamUrl, { method: request.method, headers: headersIn, redirect: "manual", signal: AbortSignal.timeout(12_000) });
+  } catch {
+    return textResponse("Audio source unavailable", 502);
+  }
+  const mediaType = (upstream.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  if (![200, 206, 416].includes(upstream.status) || (upstream.status !== 416 && !(mediaType.startsWith("audio/") || mediaType === "application/octet-stream"))) {
+    try { await upstream.body?.cancel(); } catch { /* ignored */ }
+    return textResponse("Audio source unavailable", 502);
+  }
+  const headers = new Headers(corsHeaders(request));
+  headers.set("Content-Type", mediaType.startsWith("audio/") ? mediaType : "audio/mpeg");
+  headers.set("Accept-Ranges", upstream.headers.get("Accept-Ranges") || "bytes");
+  headers.set("Cache-Control", "private, max-age=300");
+  headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+  for (const name of ["Content-Length", "Content-Range"]) {
+    const value = upstream.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return new Response(request.method === "HEAD" ? null : upstream.body, { status: upstream.status, headers });
+}
+
 async function handleCover(request, env, url) {
   if (!env.BOT_TOKEN || !env.DB) return textResponse("Service is not configured", 503);
   const id = parseId(url.searchParams.get("id"));
@@ -879,6 +956,93 @@ async function searchArchiveCached(query) {
   return result;
 }
 
+async function searchCcMixterCached(query) {
+  const normalized = cleanQuery(query).toLowerCase();
+  if (!normalized) return { query: "", tracks: [] };
+  const key = new Request(`https://cache.internal/ccmixter?q=${encodeURIComponent(normalized)}`);
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const hit = cache ? await cache.match(key).catch(() => null) : null;
+  if (hit) return hit.json();
+  const result = await searchCcMixter(query);
+  if (cache && result.tracks.length && !result.partial) {
+    await cache.put(key, new Response(JSON.stringify(result), { headers: { "Cache-Control": "max-age=3600", "Content-Type": "application/json" } })).catch(() => {});
+  }
+  return result;
+}
+
+function normalizeDedupe(value) {
+  return String(value || "").normalize("NFKD").toLowerCase().replaceAll("ё", "е").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function deduplicateTracks(tracks) {
+  const seen = new Set();
+  const output = [];
+  for (const track of tracks) {
+    const title = normalizeDedupe(track.title);
+    if (!title) continue;
+    const artist = normalizeDedupe(track.performer);
+    const key = `${title}|${artist}`;
+    const fallbackKey = `${title}|${Math.round((Number(track.duration) || 0) / 5)}`;
+    if (seen.has(key) || (artist && seen.has(fallbackKey))) continue;
+    seen.add(key);
+    if (track.duration) seen.add(fallbackKey);
+    output.push(track);
+  }
+  return output;
+}
+
+async function searchAllSources(env, origin, rawQuery) {
+  const query = String(rawQuery || "").trim().slice(0, 100);
+  const results = await Promise.allSettled([
+    searchTracks(env, rawQuery).then(rows => publicTracks(env, origin, rows)),
+    searchArchiveCached(query),
+    searchCcMixterCached(query),
+  ]);
+  const local = results[0].status === "fulfilled" ? results[0].value.map(track => ({ ...track, source: "VKMuzicX" })) : [];
+  const external = [];
+  const sources = { library: results[0].status === "fulfilled" ? "ok" : "error", ia: "error", ccmixter: "error" };
+  for (const [index, key] of [[1, "ia"], [2, "ccmixter"]]) {
+    const entry = results[index];
+    if (entry.status !== "fulfilled") continue;
+    sources[key] = "ok";
+    for (const track of entry.value.tracks || []) {
+      const upstreamUrl = track.upstreamUrl || track.streamUrl;
+      external.push({
+        id: `${track.sourceKey || key}:${track.key || track.id || upstreamUrl}`,
+        title: track.title,
+        performer: track.performer || "",
+        duration: Number(track.duration) || 0,
+        license: track.license,
+        licenseUrl: track.licenseUrl || null,
+        pageUrl: track.pageUrl,
+        upstreamUrl,
+        source: track.source || (key === "ia" ? "Internet Archive" : "ccMixter"),
+        sourceKey: track.sourceKey || key,
+        quality: track.quality || "MP3",
+        fileSize: Number(track.fileSize) || null,
+        external: true,
+      });
+    }
+  }
+  const tracks = deduplicateTracks([...local, ...external]).slice(0, SEARCH_LIMIT + 36);
+  const authorizedTracks = await Promise.all(tracks.map(async track => {
+    if (!track.external) return track;
+    if (!validateExternalTarget(track.sourceKey, track.upstreamUrl, track.pageUrl)) return null;
+    return { ...track, sourceProof: await createExternalSourceProof(env, track.sourceKey, track.upstreamUrl, track.pageUrl) };
+  }));
+  return { query, tracks: authorizedTracks.filter(Boolean), sources };
+}
+
+async function handleExternalPlay(env, origin, body) {
+  const source = String(body.source || "");
+  const upstreamUrl = String(body.upstreamUrl || "");
+  const pageUrl = String(body.pageUrl || "");
+  if (!validateExternalTarget(source, upstreamUrl, pageUrl)) throw new UserError("Invalid audio source", 400, "invalid_source");
+  const payload = `${source}\n${upstreamUrl}\n${pageUrl}`;
+  if (!(await verifyToken(env, "external-proof", payload, body.sourceProof))) throw new UserError("Search result expired; search again", 403, "invalid_source_proof");
+  return { streamUrl: await createExternalStreamUrl(env, origin, source, upstreamUrl, pageUrl) };
+}
+
 const G = createGrowth({ UserError, tr, telegramApi, safeEqual, getUserLang, isAdmin, publicTracks, TRACK_COLUMNS, formatDate, today });
 
 async function buildMe(env, auth, lang) {
@@ -1086,7 +1250,8 @@ async function handleMiniAppApi(request, env, url) {
         return jsonResponse(request, { error: tr(lang, "api.ia_failed"), code: "ia_failed" }, 502);
       }
     }
-    case "/api/search": return reply({ query: String(body.query || ""), tracks: await publicTracks(env, origin, await searchTracks(env, body.query)) });
+    case "/api/search": return reply(await searchAllSources(env, origin, body.query));
+    case "/api/external/play": return reply(await handleExternalPlay(env, origin, body));
     case "/api/tracks": return reply(await handleTracksByIds(env, origin, body));
     case "/api/play": return reply(await authorizePlay(env, origin, auth, body.trackId, lang));
     case "/api/download": return reply(await handleDownload(env, origin, auth, body, lang));
@@ -1130,7 +1295,7 @@ async function handleMiniAppApi(request, env, url) {
 }
 
 const MINI_APP_ROUTES = new Set([
-  "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/tracks", "/api/play", "/api/download",
+  "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/external/play", "/api/tracks", "/api/play", "/api/download",
   "/api/favorites", "/api/playlists", "/api/request", "/api/status", "/api/create-invoice", "/api/cancel",
   "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral",
   "/api/ads/status", "/api/ads/start", "/api/ads/complete", "/api/ads/feed", "/api/ads/event",
@@ -1273,6 +1438,7 @@ export default {
         return textResponse(ok ? "ok" : "ignored", ok ? 200 : 403);
       }
       if (url.pathname === "/api/stream" && (request.method === "GET" || request.method === "HEAD")) return await handleStream(request, env, url);
+      if (url.pathname === "/api/external-stream" && (request.method === "GET" || request.method === "HEAD")) return await handleExternalStream(request, env, url);
       if (url.pathname === "/api/cover" && request.method === "GET") return await handleCover(request, env, url);
       if (url.pathname === "/telegram/webhook" && request.method === "POST") {
         const webhookSecret = env.BOT_TOKEN ? await deriveWebhookSecret(env.BOT_TOKEN) : "";

@@ -419,6 +419,9 @@ function renderTracks(list, tracks, { context, onMore, extraActions } = {}) {
                 ? `${track.performer || t("np.unknown_artist")} · ${track.license}`
                 : (track.performer || t("np.unknown_artist")))
         );
+        if (track.source || (track.external && track.quality)) {
+            meta.appendChild(el("span", "track-source", [track.source, track.quality].filter(Boolean).join(" · ")));
+        }
 
         main.append(cover, meta);
         if (isDownloaded(track) && downloadsUnlocked()) {
@@ -599,7 +602,7 @@ async function runSearch(query) {
     }
 }
 
-// Internet Archive — дополнительный источник (по кнопке, чтобы не замедлять основной поиск).
+// Legacy IA panel handlers remain for compatibility; the panel stays hidden because IA is in /api/search.
 let iaSeq = 0;
 
 function resetArchive(query) {
@@ -608,7 +611,7 @@ function resetArchive(query) {
     $("iaList").replaceChildren();
     $("iaStatus").textContent = "";
     $("iaBtn").disabled = false;
-    $("iaBlock").hidden = !(query.trim().length >= 2 && tg?.initData && state.online);
+    $("iaBlock").hidden = true;
 }
 
 async function searchArchive() {
@@ -623,6 +626,10 @@ async function searchArchive() {
         state.iaTracks = (data.tracks || []).map(track => ({
             id: `ia:${track.key}`,
             external: true,
+            source: "Internet Archive",
+            sourceKey: "ia",
+            quality: track.quality || "MP3",
+            upstreamUrl: track.streamUrl,
             title: track.title,
             performer: track.performer,
             duration: track.duration,
@@ -1369,10 +1376,16 @@ function playTrackList(tracks, index, context, startAt = 0) {
 }
 
 async function resolveSource(track) {
-    // Internet Archive: открытая лицензия, прямая ссылка на полный mp3 (проверена сервером).
+    // External open-catalog audio uses an authenticated ticket and allowlisted Worker proxy.
     if (track.external) {
         if (!state.online) throw new ApiError(t("net.offline"), 0, "network");
-        return { url: track.streamUrl, offline: false };
+        const data = await api("/api/external/play", {
+            source: track.sourceKey || "ia",
+            upstreamUrl: track.upstreamUrl || track.streamUrl,
+            pageUrl: track.pageUrl,
+            sourceProof: track.sourceProof
+        });
+        return { url: data.streamUrl, offline: false };
     }
     // Скачанное и разблокированное играет без сети.
     if (isDownloaded(track) && downloadsUnlocked()) {

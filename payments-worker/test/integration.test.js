@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import worker from "../worker.js";
 import { BOT_TOKEN, signedInitData, webhookSecret, post, installFakeTelegram } from "./helpers/telegram.js";
+import { installEmptyOpenCatalogs } from "./helpers/open-catalogs.js";
 
 let createD1 = null;
 try {
@@ -23,6 +24,7 @@ function setup(t, extraEnv = {}, handler = async () => ({})) {
   const files = new Map();
   const tg = installFakeTelegram({ handler, files });
   t.after(() => tg.restore());
+  installEmptyOpenCatalogs(t);
   return { db, env, tg, files };
 }
 
