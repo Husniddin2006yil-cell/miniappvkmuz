@@ -419,6 +419,29 @@ await scenario("Premium (бонусные дни): баннер CleanAds и св
   } finally { await h.close(); }
 });
 
+await scenario("подборки: «Для вас», топ недели, новинки и жанры на главной", async () => {
+  const h = await startHarness({ tracks: 4 });
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const ins = h.db.sqlite.prepare("INSERT INTO listen_events (tg_user_id, track_id, played_at, seconds) VALUES (?, ?, ?, 30)");
+    ins.run("900", 2, now - 10); ins.run("900", 3, now - 20); ins.run("901", 3, now - 30);
+    h.db.sqlite.prepare("INSERT INTO track_tags (track_id, tag) VALUES (3, 'chill')").run();
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#discoverBlock:not([hidden])");
+    await page.waitForSelector("#discList .track-row");
+    await page.click('#discTabs [data-tab="top"]');
+    await page.waitForFunction(() => document.querySelector("#discList .track-row"));
+    await page.click('#discTabs [data-tab="new"]');
+    await page.waitForFunction(() => document.querySelectorAll("#discList .track-row").length === 4);
+    await page.click('#discTabs [data-tab="genres"]');
+    await page.waitForSelector("#discTags .chip");
+    assert.match(await page.textContent("#discTags .chip"), /Чилл · 1/);
+    await page.click("#discTags .chip");
+    await page.waitForFunction(() => document.querySelectorAll("#discList .track-row").length === 1);
+    await shot(page, "25-discover");
+  } finally { await h.close(); }
+});
+
 await browser.close();
 const failed = results.filter(r => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} сценариев прошли`);

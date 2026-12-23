@@ -2,6 +2,7 @@ import { LANGS, LOCALES, normalizeLang, botText as tr } from "./texts.js";
 import { createGrowth, packPrices } from "./growth.js";
 import { cleanQuery, searchArchive } from "./archive.js";
 import { searchCcMixter } from "./ccmixter.js";
+import { createDiscover, parseTags } from "./discover.js";
 
 const PLANS = {
   pro: { name: "PRO", stars: 99 },
@@ -636,6 +637,12 @@ async function indexTrack(env, message) {
   ).bind(track.fileUniqueId, track.fileId, track.title, track.performer, track.duration, track.fileSize, track.mimeType, track.searchText, track.channelId, track.messageId, Math.floor(Date.now() / 1000)).run();
   if (!Number(result?.meta?.changes || 0)) return { track, created: false };
   track.id = Number(result.meta.last_row_id) || null;
+  if (track.id) {
+    for (const tag of parseTags(message.caption)) {
+      await env.DB.prepare("INSERT OR IGNORE INTO track_tags (track_id, tag) VALUES (?, ?)").bind(track.id, tag).run()
+        .catch(error => console.error("Could not save tag", error?.message));
+    }
+  }
   if (track.id && track.thumbFileId) {
     await env.DB.prepare("INSERT OR IGNORE INTO track_covers (track_id, thumb_file_id) VALUES (?, ?)")
       .bind(track.id, track.thumbFileId).run()
@@ -1043,6 +1050,7 @@ async function handleExternalPlay(env, origin, body) {
   return { streamUrl: await createExternalStreamUrl(env, origin, source, upstreamUrl, pageUrl) };
 }
 
+const D = createDiscover({ publicTracks, TRACK_COLUMNS });
 const G = createGrowth({ UserError, tr, telegramApi, safeEqual, getUserLang, isAdmin, publicTracks, TRACK_COLUMNS, formatDate, today });
 
 async function buildMe(env, auth, lang) {
@@ -1241,6 +1249,12 @@ async function handleMiniAppApi(request, env, url) {
       await saveUserLang(env, auth.userId, chosen, true);
       return reply({ ok: true, lang: chosen });
     }
+    case "/api/discover": return reply(await D.discover(env, origin, auth.userId, body));
+    case "/api/admin/tags": {
+      G.requireAdmin(env, auth.userId, lang);
+      if (body.get) return reply({ tags: await D.getTags(env, Number(body.trackId)) });
+      return reply(await D.setTags(env, body));
+    }
     case "/api/ia/search": {
       // Дополнительный источник. Ошибка архива не ломает основной поиск: клиент просто покажет «ничего не найдено».
       try {
@@ -1295,7 +1309,7 @@ async function handleMiniAppApi(request, env, url) {
 }
 
 const MINI_APP_ROUTES = new Set([
-  "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/external/play", "/api/tracks", "/api/play", "/api/download",
+  "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/discover", "/api/admin/tags", "/api/external/play", "/api/tracks", "/api/play", "/api/download",
   "/api/favorites", "/api/playlists", "/api/request", "/api/status", "/api/create-invoice", "/api/cancel",
   "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral",
   "/api/ads/status", "/api/ads/start", "/api/ads/complete", "/api/ads/feed", "/api/ads/event",

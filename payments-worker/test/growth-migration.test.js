@@ -9,7 +9,12 @@ const m1 = read("../migrations/0001_existing_stars.sql");
 const m2 = read("../migrations/0002_music_platform.sql");
 const m3 = read("../migrations/0003_music_v2_compat.sql");
 const m4 = read("../migrations/0004_growth.sql");
+const m5 = read("../migrations/0005_discover.sql");
 const schema = read("../schema.sql");
+
+test("0005 только добавляет таблицу", () => {
+  assert.doesNotMatch(m5, /\b(DROP|DELETE|ALTER|UPDATE|RENAME)\b/i);
+});
 
 test("0004 не содержит разрушающих команд", () => {
   assert.doesNotMatch(m4, /\b(DROP|DELETE|ALTER|UPDATE|RENAME)\b/i);
@@ -25,6 +30,8 @@ test("цепочка 0001→0004 даёт те же таблицы, что schem
   const before = chain.sqlite.prepare("SELECT * FROM orders").all();
   chain.sqlite.exec(m4);
   chain.sqlite.exec(m4); // повторное применение безопасно
+  chain.sqlite.exec(m5);
+  chain.sqlite.exec(m5);
   assert.deepEqual(chain.sqlite.prepare("SELECT * FROM orders").all(), before);
 
   const fresh = createD1({ schema: false });
@@ -33,7 +40,7 @@ test("цепочка 0001→0004 даёт те же таблицы, что schem
   const fromChain = names(chain).filter(n => !n.startsWith("legacy_") && n !== "d1_migrations");
   const fromSchema = names(fresh);
   for (const table of fromSchema) assert.ok(fromChain.includes(table), `в цепочке нет таблицы ${table}`);
-  for (const table of ["app_users", "listen_events", "bonus_premium", "premium_grants", "referrals", "ad_views", "ads", "pack_orders", "pack_payments"]) {
+  for (const table of ["app_users", "listen_events", "bonus_premium", "premium_grants", "referrals", "ad_views", "ads", "pack_orders", "pack_payments", "track_tags"]) {
     assert.ok(fromChain.includes(table));
   }
 });

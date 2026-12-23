@@ -243,3 +243,11 @@ CREATE TABLE IF NOT EXISTS pack_payments (
   update_id INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_pack_payments_paid ON pack_payments (paid_at);
+
+-- ===== Жанры и настроения (то же, что migrations/0005_discover.sql) =====
+CREATE TABLE IF NOT EXISTS track_tags (
+  track_id INTEGER NOT NULL,
+  tag TEXT NOT NULL,
+  PRIMARY KEY (track_id, tag)
+);
+CREATE INDEX IF NOT EXISTS idx_track_tags_tag ON track_tags (tag);
