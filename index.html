@@ -114,6 +114,19 @@
                 <div class="shelf" id="recentShelf"></div>
             </div>
 
+            <div class="block" id="discoverBlock" hidden>
+                <h2 data-i18n="disc.title"></h2>
+                <div class="chips" id="discTabs">
+                    <button class="chip active" type="button" data-tab="forYou" data-i18n="disc.foryou"></button>
+                    <button class="chip" type="button" data-tab="top" data-i18n="disc.top"></button>
+                    <button class="chip" type="button" data-tab="new" data-i18n="disc.new"></button>
+                    <button class="chip" type="button" data-tab="genres" data-i18n="disc.genres"></button>
+                </div>
+                <div class="chips" id="discTags" hidden></div>
+                <div class="status" id="discStatus" role="status"></div>
+                <ul class="track-list" id="discList"></ul>
+            </div>
+
             <div class="block">
                 <h2 data-i18n="home.new"></h2>
                 <div class="status" id="homeStatus" role="status"></div>

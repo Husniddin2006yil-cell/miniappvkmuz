@@ -419,6 +419,9 @@ function renderTracks(list, tracks, { context, onMore, extraActions } = {}) {
                 ? `${track.performer || t("np.unknown_artist")} · ${track.license}`
                 : (track.performer || t("np.unknown_artist")))
         );
+        if (track.source || (track.external && track.quality)) {
+            meta.appendChild(el("span", "track-source", [track.source, track.quality].filter(Boolean).join(" · ")));
+        }
 
         main.append(cover, meta);
         if (isDownloaded(track) && downloadsUnlocked()) {
@@ -458,7 +461,79 @@ function markCurrentRows() {
 
 let homeLoadedAt = 0;
 
+// ---------------------------------------------------------------------------
+// Подборки: для вас, топ недели, новинки, жанры и настроения
+// ---------------------------------------------------------------------------
+
+const DISC_TAGS = ["pop", "rock", "hiphop", "electronic", "classical", "folk", "jazz", "rnb", "chill", "party", "sad", "love", "workout", "focus"];
+let discTab = "forYou";
+let discTag = null;
+let discSeq = 0;
+const discLoaded = {};
+
+async function loadDiscover(force = false) {
+    if (!tg?.initData || !state.online) { $("discoverBlock").hidden = true; return; }
+    $("discoverBlock").hidden = false;
+    for (const button of $$("#discTabs [data-tab]")) button.classList.toggle("active", button.dataset.tab === discTab);
+    const seq = ++discSeq;
+    const status = $("discStatus");
+    const list = $("discList");
+    const tagsBox = $("discTags");
+    tagsBox.hidden = discTab !== "genres";
+    try {
+        if (discTab === "genres") {
+            const data = await api("/api/discover", { section: "genres" });
+            if (seq !== discSeq) return;
+            tagsBox.replaceChildren();
+            for (const item of data.tags || []) {
+                const chip = el("button", `chip${discTag === item.tag ? " active" : ""}`, `${t(`tag.${item.tag}`)} · ${item.count}`);
+                chip.type = "button";
+                chip.addEventListener("click", () => { discTag = item.tag; loadDiscover(true); });
+                tagsBox.append(chip);
+            }
+            if (!discTag) {
+                list.replaceChildren();
+                status.textContent = (data.tags || []).length ? t("disc.pick_genre") : t("disc.no_genres");
+                return;
+            }
+        }
+        const key = discTab === "genres" ? `tag:${discTag}` : discTab;
+        const cached = discLoaded[key];
+        let data = cached && !force && Date.now() - cached.at < 60_000 ? cached.data : null;
+        if (!data) {
+            status.textContent = t("search.loading");
+            data = await api("/api/discover", discTab === "genres" ? { section: "tag", tag: discTag } : { section: discTab });
+            discLoaded[key] = { at: Date.now(), data };
+        }
+        if (seq !== discSeq) return;
+        const tracks = data.tracks || [];
+        status.textContent = !tracks.length ? t("disc.empty") : (discTab === "forYou" && data.personal === false ? t("disc.cold") : "");
+        renderTracks(list, tracks, { context: `disc-${key}` });
+    } catch (error) {
+        if (seq === discSeq) status.textContent = error.message;
+    }
+}
+
+for (const button of $$("#discTabs [data-tab]")) {
+    button.addEventListener("click", () => { discTab = button.dataset.tab; loadDiscover(); });
+}
+
+async function editTrackTags(track) {
+    try {
+        const current = (await api("/api/admin/tags", { trackId: track.id, get: true })).tags || [];
+        const answer = window.prompt(t("admin.tags.prompt", { list: DISC_TAGS.join(", ") }), current.join(", "));
+        if (answer === null) return;
+        const tags = answer.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+        await api("/api/admin/tags", { trackId: track.id, tags });
+        for (const key of Object.keys(discLoaded)) delete discLoaded[key];
+        toast(t("admin.tags.saved"));
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
 async function loadHome() {
+    loadDiscover();
     renderRecent();
     renderResume();
     const status = $("homeStatus");
@@ -599,7 +674,7 @@ async function runSearch(query) {
     }
 }
 
-// Internet Archive — дополнительный источник (по кнопке, чтобы не замедлять основной поиск).
+// Legacy IA panel handlers remain for compatibility; the panel stays hidden because IA is in /api/search.
 let iaSeq = 0;
 
 function resetArchive(query) {
@@ -608,7 +683,7 @@ function resetArchive(query) {
     $("iaList").replaceChildren();
     $("iaStatus").textContent = "";
     $("iaBtn").disabled = false;
-    $("iaBlock").hidden = !(query.trim().length >= 2 && tg?.initData && state.online);
+    $("iaBlock").hidden = true;
 }
 
 async function searchArchive() {
@@ -623,6 +698,10 @@ async function searchArchive() {
         state.iaTracks = (data.tracks || []).map(track => ({
             id: `ia:${track.key}`,
             external: true,
+            source: "Internet Archive",
+            sourceKey: "ia",
+            quality: track.quality || "MP3",
+            upstreamUrl: track.streamUrl,
             title: track.title,
             performer: track.performer,
             duration: track.duration,
@@ -826,6 +905,7 @@ function openTrackSheet(track, options = {}) {
     }
 
     rows.push(actionRow("share", t("share.btn"), () => shareTrack(track)));
+    if (state.me?.isAdmin) rows.push(actionRow("note", t("admin.tags"), () => editTrackTags(track)));
     const cancel = actionRow("left", t("act.cancel"), () => {});
     rows.push(cancel);
 
@@ -1369,10 +1449,16 @@ function playTrackList(tracks, index, context, startAt = 0) {
 }
 
 async function resolveSource(track) {
-    // Internet Archive: открытая лицензия, прямая ссылка на полный mp3 (проверена сервером).
+    // External open-catalog audio uses an authenticated ticket and allowlisted Worker proxy.
     if (track.external) {
         if (!state.online) throw new ApiError(t("net.offline"), 0, "network");
-        return { url: track.streamUrl, offline: false };
+        const data = await api("/api/external/play", {
+            source: track.sourceKey || "ia",
+            upstreamUrl: track.upstreamUrl || track.streamUrl,
+            pageUrl: track.pageUrl,
+            sourceProof: track.sourceProof
+        });
+        return { url: data.streamUrl, offline: false };
     }
     // Скачанное и разблокированное играет без сети.
     if (isDownloaded(track) && downloadsUnlocked()) {

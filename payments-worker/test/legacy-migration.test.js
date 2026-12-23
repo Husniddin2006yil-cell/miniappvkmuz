@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 import { createD1 } from "./helpers/d1.js";
 import worker from "../worker.js";
 import { BOT_TOKEN, post, signedInitData } from "./helpers/telegram.js";
+import { installEmptyOpenCatalogs } from "./helpers/open-catalogs.js";
+
+test.beforeEach(t => installEmptyOpenCatalogs(t));
 
 const read = relative => readFileSync(new URL(relative, import.meta.url), "utf8");
 const starsSchema = read("../migrations/0001_existing_stars.sql");

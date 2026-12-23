@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
 import { BOT_TOKEN, signedInitData, webhookSecret, post, installFakeTelegram } from "./helpers/telegram.js";
+import { installEmptyOpenCatalogs } from "./helpers/open-catalogs.js";
 
 let createD1 = null;
 try { ({ createD1 } = await import("./helpers/d1.js")); } catch { console.warn("node:sqlite недоступен — тесты пропущены"); }
@@ -27,6 +28,7 @@ function setup(t, extraEnv = {}, { failChannel = false } = {}) {
     },
   });
   t.after(() => tg.restore());
+  installEmptyOpenCatalogs(t);
   return { db, env, tg, state };
 }
 
