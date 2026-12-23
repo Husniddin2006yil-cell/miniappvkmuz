@@ -464,7 +464,11 @@ body.has-mini .app {
     overflow: hidden;
     border-radius: 6px;
     color: #fff;
-    background: linear-gradient(135deg, #5b3df5, #1ed760);
+    background: var(--default-cover, linear-gradient(135deg, #5b3df5, #1ed760)) center / cover no-repeat;
+}
+
+.track-cover .ico {
+    display: none;
 }
 
 .track-cover img {
@@ -1473,9 +1477,7 @@ footer {
     margin: 8px auto 22px;
     overflow: hidden;
     border-radius: 14px;
-    background:
-        radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.25), transparent 45%),
-        linear-gradient(135deg, #5b3df5 0%, #1ed760 100%);
+    background: var(--default-cover, linear-gradient(135deg, #5b3df5 0%, #1ed760 100%)) center / cover no-repeat;
     box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
 }
 
@@ -1912,3 +1914,35 @@ body.has-mini .toast {
     .feature-grid { grid-template-columns: 1fr; }
     .np-scroll { padding-right: 18px; padding-left: 18px; }
 }
+
+/* ---- Рост: реклама, статистика, рефералы, пакеты, админ-панель ---- */
+.growth-card { padding: 18px; border-radius: 16px; background: rgba(255, 255, 255, 0.05); }
+.growth-card h2 { margin-bottom: 8px; }
+.growth-text { margin: 6px 0 12px; font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, 0.7); }
+.growth-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.growth-count { font-size: 13px; color: rgba(255, 255, 255, 0.7); margin-top: 8px; }
+.growth-row .growth-count { margin-top: 0; }
+.progress { height: 10px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.12); }
+.progress-fill { width: 0; height: 100%; border-radius: 999px; background: var(--green); transition: width 0.4s; }
+.stats-grid, .admin-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stat-tile { padding: 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.07); min-width: 0; }
+.stat-label { font-size: 12px; color: rgba(255, 255, 255, 0.6); }
+.stat-value { margin-top: 4px; font-size: 17px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-sub { margin-top: 2px; font-size: 12px; color: rgba(255, 255, 255, 0.55); }
+.ref-link { width: 100%; padding: 11px 12px; border-radius: 10px; border: 0; color: #fff; background: rgba(255, 255, 255, 0.08); font-size: 13px; }
+.pack-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.pack { display: flex; flex-direction: column; gap: 8px; padding: 12px 8px; border-radius: 12px; text-align: center; background: rgba(255, 255, 255, 0.07); }
+.pack-days { font-size: 13px; font-weight: 700; }
+.pack .buy-btn { padding: 10px 4px; font-size: 13px; }
+.ad-banner { display: block; position: relative; margin: 12px 0; border-radius: 14px; overflow: hidden; color: #fff; text-decoration: none; background: rgba(255, 255, 255, 0.06); }
+.ad-label { position: absolute; top: 8px; left: 8px; z-index: 1; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: rgba(0, 0, 0, 0.6); }
+.ad-media img, .ad-media video { display: block; width: 100%; max-height: 220px; object-fit: cover; }
+.ad-title { padding: 10px 12px; font-size: 14px; font-weight: 700; }
+.admin-form { display: grid; gap: 8px; margin-bottom: 12px; }
+.admin-form input, .admin-form select { padding: 11px 12px; border: 0; border-radius: 10px; color: #fff; background: rgba(255, 255, 255, 0.08); font-size: 14px; }
+.admin-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 13px; flex-wrap: wrap; }
+.admin-name { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.admin-meta { color: rgba(255, 255, 255, 0.6); }
+.ghost-btn.small { padding: 8px 14px; font-size: 13px; }
+.clean-banner { position: relative; margin: 12px 0; border-radius: 14px; overflow: hidden; background: rgba(255, 255, 255, 0.05); min-height: 50px; }
+.clean-banner img { display: block; max-width: 100%; height: auto; margin: 0 auto; }

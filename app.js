@@ -15,6 +15,15 @@ const PAYMENTS_API_URL = (window.VKMX_API_URL || "https://vkmuzpremium-stars-pay
 const GATE_BASIC_EFFECTS = false;
 
 const tg = window.Telegram?.WebApp || null;
+
+// Ссылки для Telegram: бот и короткое имя Mini App (BotFather → /newapp). Можно переопределить через window.
+const BOT_USERNAME = window.VKMX_BOT || "VkMuzicXbot";
+const APP_SHORT = window.VKMX_APP || "VkMuzicX";
+
+// Единая обложка по умолчанию — оригинальный рисунок (ночное небо, виниловая пластинка и эквалайзер).
+const DEFAULT_COVER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b1464"/><stop offset=".55" stop-color="#5b2fd6"/><stop offset="1" stop-color="#12c2a1"/></linearGradient><radialGradient id="h" cx=".3" cy=".25" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><radialGradient id="d" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#2a2a44"/><stop offset="1" stop-color="#0b0b18"/></radialGradient></defs><rect width="512" height="512" fill="url(#g)"/><rect width="512" height="512" fill="url(#h)"/><g fill="#fff" opacity=".7"><circle cx="70" cy="80" r="3"/><circle cx="440" cy="60" r="2.5"/><circle cx="120" cy="170" r="2"/><circle cx="470" cy="150" r="3"/><circle cx="60" cy="300" r="2"/></g><circle cx="256" cy="236" r="170" fill="url(#d)"/><g fill="none" stroke="#7d7dff" stroke-opacity=".35"><circle cx="256" cy="236" r="150"/><circle cx="256" cy="236" r="128"/><circle cx="256" cy="236" r="106"/><circle cx="256" cy="236" r="84"/></g><circle cx="256" cy="236" r="58" fill="#1ed7a0"/><circle cx="256" cy="236" r="58" fill="url(#h)"/><circle cx="256" cy="236" r="9" fill="#0b0b18"/><path d="M270 205v44a14 14 0 1 1-8-12.6V214l-30 7v34a14 14 0 1 1-8-12.6v-48z" fill="#0b0b18" opacity=".85" transform="translate(0 6) scale(.95) translate(12 8)"/><g fill="#fff" fill-opacity=".9"><rect x="96" y="428" width="22" height="40" rx="11"/><rect x="132" y="408" width="22" height="60" rx="11"/><rect x="168" y="388" width="22" height="80" rx="11"/><rect x="204" y="414" width="22" height="54" rx="11"/><rect x="240" y="376" width="22" height="92" rx="11"/><rect x="276" y="404" width="22" height="64" rx="11"/><rect x="312" y="392" width="22" height="76" rx="11"/><rect x="348" y="418" width="22" height="50" rx="11"/><rect x="384" y="434" width="22" height="34" rx="11"/></g></svg>`;
+const DEFAULT_COVER_URI = `data:image/svg+xml;utf8,${encodeURIComponent(DEFAULT_COVER_SVG)}`;
+document.documentElement.style.setProperty("--default-cover", `url("${DEFAULT_COVER_URI}")`);
 const I18N = window.I18N;
 const t = (key, vars) => I18N.t(key, vars);
 
@@ -230,11 +239,13 @@ const state = {
     isLocalFile: false
 };
 
-const FREE_LIMITS = { dailyPlays: 20, dailyRequests: 3, favorites: 20 };
+const FREE_LIMITS = { dailyRequests: 3, favorites: 20 };
 
 function plan() {
     if (!state.me) return "free";
-    if (state.me.expiresAt && state.me.expiresAt * 1000 < Date.now()) return "free";
+    // Платный срок или бонусные дни: если оба истекли — обычный режим (даже если приложение открыто давно).
+    const until = Math.max(state.me.expiresAt || 0, state.me.bonusUntil || 0);
+    if (state.me.plan && state.me.plan !== "free" && until && until * 1000 < Date.now()) return "free";
     return state.me.plan || "free";
 }
 
@@ -255,6 +266,8 @@ function setMe(me) {
     renderProfile();
     renderRequestBox();
     updatePremiumLocks();
+    renderGrowthFromMe();
+    if (state.view === "home") renderCleanBanner();
     if (state.view === "library") refreshLibrary();
 }
 
@@ -299,12 +312,15 @@ function renderProfile() {
             date: me.expiresAt ? I18N.formatDate(me.expiresAt, lang) : ""
         });
         usage.textContent = t("usage.unlimited");
+        if (!me.active && me.bonusUntil) {
+            status.textContent = t("bonus.until", { date: I18N.formatDate(me.bonusUntil, lang) });
+        } else if (me.bonusUntil) {
+            usage.textContent = `${t("usage.unlimited")} · ${t("bonus.until", { date: I18N.formatDate(me.bonusUntil, lang) })}`;
+        }
         cancel.hidden = !me.autoRenew;
     } else {
         status.textContent = t("status.free");
-        const used = me?.usage?.playsToday ?? 0;
-        const limit = limits().dailyPlays ?? FREE_LIMITS.dailyPlays;
-        usage.textContent = t("usage.plays", { used, limit });
+        usage.textContent = t("usage.unlimited");
         cancel.hidden = true;
     }
 }
@@ -319,8 +335,9 @@ function showView(name) {
     for (const button of $$(".nav-btn")) button.classList.toggle("active", button.dataset.go === name);
     window.scrollTo({ top: 0 });
     if (name === "library") refreshLibrary();
-    if (name === "premium") loadMe();
-    if (name === "home") loadHome();
+    if (name === "premium") { loadMe(); loadGrowth(); }
+    if (name === "home") { loadHome(); loadAdBanner(); }
+    if (name === "admin") loadAdmin();
 }
 
 document.addEventListener("click", event => {
@@ -398,7 +415,9 @@ function renderTracks(list, tracks, { context, onMore, extraActions } = {}) {
         const meta = el("span", "track-meta");
         meta.append(
             el("span", "track-title", track.title),
-            el("span", "track-artist", track.performer || t("np.unknown_artist"))
+            el("span", "track-artist", track.external
+                ? `${track.performer || t("np.unknown_artist")} · ${track.license}`
+                : (track.performer || t("np.unknown_artist")))
         );
 
         main.append(cover, meta);
@@ -427,7 +446,7 @@ function renderTracks(list, tracks, { context, onMore, extraActions } = {}) {
 function markCurrentRows() {
     const audio = $("audioPlayer");
     for (const row of $$(".track-row")) {
-        const current = state.current && Number(row.dataset.id) === state.current.id;
+        const current = state.current && row.dataset.id === String(state.current.id);
         row.classList.toggle("current", Boolean(current));
         row.classList.toggle("is-playing", Boolean(current) && !audio.paused);
     }
@@ -545,6 +564,7 @@ async function runSearch(query) {
     const list = $("searchList");
     const clean = query.trim();
     lastQuery = clean;
+    resetArchive(clean);
 
     if (!clean) {
         list.replaceChildren();
@@ -578,6 +598,48 @@ async function runSearch(query) {
         status.textContent = error.message || t("search.failed");
     }
 }
+
+// Internet Archive — дополнительный источник (по кнопке, чтобы не замедлять основной поиск).
+let iaSeq = 0;
+
+function resetArchive(query) {
+    iaSeq++;
+    state.iaTracks = [];
+    $("iaList").replaceChildren();
+    $("iaStatus").textContent = "";
+    $("iaBtn").disabled = false;
+    $("iaBlock").hidden = !(query.trim().length >= 2 && tg?.initData && state.online);
+}
+
+async function searchArchive() {
+    const query = lastQuery;
+    const seq = ++iaSeq;
+    const status = $("iaStatus");
+    status.textContent = t("ia.loading");
+    $("iaBtn").disabled = true;
+    try {
+        const data = await api("/api/ia/search", { query });
+        if (seq !== iaSeq) return;
+        state.iaTracks = (data.tracks || []).map(track => ({
+            id: `ia:${track.key}`,
+            external: true,
+            title: track.title,
+            performer: track.performer,
+            duration: track.duration,
+            license: track.license,
+            pageUrl: track.pageUrl,
+            streamUrl: track.streamUrl,
+            coverUrl: null
+        }));
+        status.textContent = state.iaTracks.length ? "" : t("ia.none");
+        renderTracks($("iaList"), state.iaTracks, { context: "archive" });
+    } catch (error) {
+        if (seq === iaSeq) status.textContent = error.message || t("ia.failed");
+    } finally {
+        if (seq === iaSeq) $("iaBtn").disabled = false;
+    }
+}
+$("iaBtn").addEventListener("click", searchArchive);
 
 $("searchForm").addEventListener("submit", event => {
     event.preventDefault();
@@ -729,6 +791,19 @@ function promptName({ title, initial = "" }) {
 // ---------------------------------------------------------------------------
 
 function openTrackSheet(track, options = {}) {
+    if (track.external) {
+        openSheet({
+            head: sheetHead(track.title, `${track.performer || t("np.unknown_artist")} · ${track.license}`),
+            body: [
+                actionRow("share", t("ia.source"), () => {
+                    if (tg?.openLink) tg.openLink(track.pageUrl);
+                    else window.open(track.pageUrl, "_blank", "noopener");
+                }),
+                actionRow("left", t("act.cancel"), () => {})
+            ]
+        });
+        return;
+    }
     const rows = [];
     const fav = state.favIds.has(track.id);
 
@@ -750,6 +825,7 @@ function openTrackSheet(track, options = {}) {
         rows.push(actionRow("trash", t("act.pl.remove"), () => removeFromPlaylist(track), { danger: true }));
     }
 
+    rows.push(actionRow("share", t("share.btn"), () => shareTrack(track)));
     const cancel = actionRow("left", t("act.cancel"), () => {});
     rows.push(cancel);
 
@@ -785,6 +861,7 @@ async function loadFavorites() {
 
 async function toggleFavorite(track) {
     if (!track) return;
+    if (track.external) { toast(t("ia.nofav")); return; }
     if (!tg?.initData || !state.online) {
         toast(state.online ? t("search.tg") : t("net.offline"));
         return;
@@ -1026,6 +1103,7 @@ async function addToPlaylist(playlistId, track) {
 const downloading = new Set();
 
 async function downloadTrack(track) {
+    if (track.external) { toast(t("ia.nodl")); return; }
     if (!isPremium()) {
         openUpsellSheet("up.title.premium", t("lock.downloads.text"));
         return;
@@ -1179,6 +1257,8 @@ function buildImpulse(ctx) {
     return impulse;
 }
 
+const effectsActive = () => Object.values(fx).some(Boolean);
+
 function ensureAudioChain() {
     if (chain) return chain;
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1289,6 +1369,11 @@ function playTrackList(tracks, index, context, startAt = 0) {
 }
 
 async function resolveSource(track) {
+    // Internet Archive: открытая лицензия, прямая ссылка на полный mp3 (проверена сервером).
+    if (track.external) {
+        if (!state.online) throw new ApiError(t("net.offline"), 0, "network");
+        return { url: track.streamUrl, offline: false };
+    }
     // Скачанное и разблокированное играет без сети.
     if (isDownloaded(track) && downloadsUnlocked()) {
         const url = await Offline.audioUrl(track.id);
@@ -1297,10 +1382,6 @@ async function resolveSource(track) {
     if (!tg?.initData) throw new ApiError(t("search.tg"), 401, "no_telegram");
     if (!state.online) throw new ApiError(t("net.offline"), 0, "network");
     const data = await api("/api/play", { trackId: track.id });
-    if (state.me?.usage && data.remaining !== null && data.remaining !== undefined) {
-        state.me.usage.playsToday = Math.max(0, (limits().dailyPlays ?? FREE_LIMITS.dailyPlays) - data.remaining);
-        renderProfile();
-    }
     return { url: data.streamUrl, offline: false };
 }
 
@@ -1321,14 +1402,15 @@ async function loadTrack(track, { startAt = 0 } = {}) {
         if (token !== state.playToken) return;
         $("npStatus").textContent = "";
         $("btnPlay").disabled = false;
-        if (error.code === "play_limit") openUpsellSheet("up.title.limit", error.message);
-        else toast(error.message || t("np.error"));
+        toast(error.message || t("np.error"));
         updatePlayState();
         return;
     }
     if (token !== state.playToken) return;
 
-    ensureAudioChain();
+    // Web Audio подключаем только если включён эффект: прямой <audio> продолжает играть при заблокированном экране
+    // и при переходе в другое приложение, а звук через AudioContext система в фоне может заглушить.
+    if (effectsActive()) ensureAudioChain();
     if (audioCtx?.state === "suspended") audioCtx.resume().catch(() => {});
 
     audio.src = source.url;
@@ -1408,6 +1490,10 @@ function saveResume() {
 window.addEventListener("pagehide", saveResume);
 document.addEventListener("visibilitychange", () => {
     if (document.hidden) saveResume();
+    else if (audioCtx?.state === "suspended" && !audio.paused) audioCtx.resume().catch(() => {});
+});
+window.addEventListener("pageshow", () => {
+    if (audioCtx?.state === "suspended" && !audio.paused) audioCtx.resume().catch(() => {});
 });
 
 function updatePlayState() {
@@ -1615,7 +1701,7 @@ $("audioFile").addEventListener("change", event => {
 
     renderCurrentTrackInfo();
     showMini();
-    ensureAudioChain();
+    if (effectsActive()) ensureAudioChain();
     audio.src = state.localObjectUrl;
     audio._offline = false;
     audio.play().catch(() => {});
@@ -1634,7 +1720,7 @@ function updateMediaSession() {
     const track = state.current;
     const artwork = track.coverUrl && state.online
         ? [{ src: track.coverUrl, sizes: "512x512" }]
-        : [];
+        : [{ src: DEFAULT_COVER_URI, sizes: "512x512", type: "image/svg+xml" }];
     try {
         navigator.mediaSession.metadata = new MediaMetadata({
             title: track.title,
@@ -1754,6 +1840,419 @@ $("cancelSubscriptionBtn").addEventListener("click", async () => {
     }
 });
 
+
+// ---------------------------------------------------------------------------
+// Ссылки на треки, реферальная ссылка, статистика
+// ---------------------------------------------------------------------------
+
+const trackLink = id => `https://t.me/${BOT_USERNAME}/${APP_SHORT}?startapp=t${id}`;
+const refLink = () => `https://t.me/${BOT_USERNAME}?start=r${state.me?.userId || tg?.initDataUnsafe?.user?.id || ""}`;
+
+function openTelegramShare(url, text) {
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+    if (tg?.openTelegramLink) tg.openTelegramLink(shareUrl);
+    else window.open(shareUrl, "_blank", "noopener");
+}
+
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        toast(t("share.copied"));
+    } catch {
+        window.prompt("", text);
+    }
+}
+
+function shareTrack(track) {
+    if (!track) return;
+    if (track.external) { openTelegramShare(track.pageUrl, track.title); return; }
+    openTelegramShare(trackLink(track.id), t("share.text", { title: track.title, artist: track.performer || t("np.unknown_artist") }));
+}
+$("npShare").addEventListener("click", () => shareTrack(state.current));
+
+// Открытие по ссылке t.me/bot/app?startapp=t<ID>
+function startParam() {
+    return tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get("tgWebAppStartParam") || "";
+}
+
+async function openStartParam() {
+    const match = /^t(\d{1,12})$/.exec(startParam().split("_")[0] || "");
+    if (!match || !state.online) return;
+    try {
+        const data = await api("/api/tracks", { ids: [Number(match[1])] });
+        if (!data.tracks?.length) throw new Error(t("share.notfound"));
+        playFromList(data.tracks, 0, "share");
+        openNowPlaying();
+    } catch (error) {
+        toast(error.message || t("share.notfound"));
+    }
+}
+
+function formatListening(seconds) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    return t("stats.hm", { h, m });
+}
+
+function statTile(label, value, sub) {
+    const tile = el("div", "stat-tile");
+    tile.append(el("div", "stat-label", label), el("div", "stat-value", value));
+    if (sub) tile.append(el("div", "stat-sub", sub));
+    return tile;
+}
+
+async function loadStats() {
+    if (!state.online || !tg?.initData) return;
+    try {
+        const s = await api("/api/stats");
+        const grid = $("statsGrid");
+        grid.replaceChildren();
+        if (!s.plays) {
+            grid.append(el("div", "growth-text", t("stats.empty")));
+            return;
+        }
+        grid.append(
+            statTile(t("stats.plays"), String(s.plays)),
+            statTile(t("stats.time"), formatListening(s.seconds)),
+            statTile(t("stats.top_track"), s.topTrack?.title || "—", s.topTrack ? t("stats.times", { n: s.topTrack.plays }) : ""),
+            statTile(t("stats.top_artist"), s.topArtist?.name || "—", s.topArtist ? t("stats.times", { n: s.topArtist.plays }) : "")
+        );
+    } catch { /* не критично */ }
+}
+
+async function loadReferral() {
+    $("refLink").value = refLink();
+    $("refDesc").textContent = t("ref.desc", { days: 15 });
+    if (!state.online || !tg?.initData) return;
+    try {
+        const r = await api("/api/referral");
+        $("refDesc").textContent = t("ref.desc", { days: r.rewardDays });
+        $("refStats").textContent = t("ref.stats", { n: r.invited, p: r.pending, d: r.rewardedDays });
+    } catch { /* не критично */ }
+}
+
+$("refShare").addEventListener("click", () => openTelegramShare(refLink(), t("ref.text")));
+$("refCopy").addEventListener("click", () => copyText(refLink()));
+
+// Учёт времени прослушивания (для статистики): отправляем пачками и при паузе/смене трека.
+let listenPending = 0;
+let listenTrackId = null;
+let listenLastTime = null;
+
+function flushListen() {
+    const seconds = Math.round(listenPending);
+    const trackId = listenTrackId;
+    if (!seconds || typeof trackId !== "number" || !state.online || !tg?.initData || state.isLocalFile) return;
+    listenPending = 0;
+    api("/api/listen", { trackId, seconds }).catch(() => { listenPending += seconds; });
+}
+
+audio.addEventListener("timeupdate", () => {
+    const id = state.current?.id;
+    if (!id || audio.paused) { listenLastTime = null; return; }
+    if (listenTrackId !== id) { flushListen(); listenTrackId = id; listenPending = 0; listenLastTime = null; }
+    const now = audio.currentTime;
+    if (listenLastTime !== null) {
+        const delta = now - listenLastTime;
+        if (delta > 0 && delta < 2.5) listenPending += delta;
+    }
+    listenLastTime = now;
+    if (listenPending >= 30) flushListen();
+});
+audio.addEventListener("pause", () => { listenLastTime = null; flushListen(); });
+audio.addEventListener("ended", () => { listenLastTime = null; flushListen(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushListen(); });
+
+// ---------------------------------------------------------------------------
+// Реклама за вознаграждение (Adsgram) и собственные баннеры
+// ---------------------------------------------------------------------------
+
+let adsInfo = null;
+let adController = null;
+let adsBusy = false;
+
+function loadAdsSdk(provider) {
+    if (provider === "cleanads" ? window.CleanAds : window.Adsgram) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = provider === "cleanads" ? "https://api.cleanads.ai/sdk/v1.js" : "https://sad.adsgram.ai/js/sad.min.js";
+        script.async = true;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error("sdk"));
+        document.head.appendChild(script);
+    });
+}
+
+function renderAds() {
+    const card = $("adsCard");
+    const info = adsInfo;
+    card.hidden = !(info && info.enabled);
+    if (card.hidden) return;
+    $("adsDesc").textContent = t("ads.desc", { goal: info.goal, days: info.rewardDays });
+    $("adsFill").style.width = `${Math.round((info.done / info.goal) * 100)}%`;
+    $("adsCount").textContent = info.rewardedToday ? t("ads.done") : `${info.done} / ${info.goal}`;
+    $("adsBtn").disabled = adsBusy || info.rewardedToday;
+    $("adsBtn").hidden = info.rewardedToday;
+}
+
+async function loadAdsStatus() {
+    if (!state.online || !tg?.initData) return;
+    try {
+        adsInfo = await api("/api/ads/status");
+        renderAds();
+    } catch { /* не критично */ }
+}
+
+async function watchRewardedAd() {
+    if (adsBusy || !adsInfo?.enabled) return;
+    adsBusy = true;
+    renderAds();
+    try {
+        await loadAdsSdk(adsInfo.provider);
+        if (adsInfo.provider === "cleanads") {
+            // CleanAds: show() завершается только после полного просмотра; closed_early и др. — ошибка без награды.
+            adController = adController || window.CleanAds.init({
+                placementId: adsInfo.placementId,
+                userId: String(state.me?.userId || tg?.initDataUnsafe?.user?.id || ""),
+                test: Boolean(adsInfo.test)
+            });
+        } else {
+            adController = adController || window.Adsgram.init({ blockId: String(adsInfo.blockId) });
+        }
+        const started = await api("/api/ads/start");
+        await adController.show();
+        let result = await api("/api/ads/complete", { viewId: started.viewId });
+        for (let attempt = 0; result.pending && attempt < 6; attempt++) {
+            $("adsCount").textContent = t("ads.pending");
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            result = await api("/api/ads/complete", { viewId: started.viewId });
+        }
+        adsInfo = result;
+        if (result.rewardedToday && result.counted) {
+            haptic("medium");
+            toast(t("ads.reward", { days: result.rewardDays }));
+            loadMe();
+        }
+    } catch (error) {
+        const message = error instanceof ApiError ? error.message : t("ads.failed");
+        if (error?.reason === "closed_early") haptic("light");
+        toast(message);
+    } finally {
+        adsBusy = false;
+        renderAds();
+    }
+}
+$("adsBtn").addEventListener("click", watchRewardedAd);
+
+let cleanBannerMounted = false;
+
+async function renderCleanBanner() {
+    const box = $("cleanBanner");
+    const id = state.me?.bannerPlacementId;
+    box.hidden = !id || plan() !== "free" || !state.online;
+    if (box.hidden || cleanBannerMounted) return;
+    try {
+        await loadAdsSdk("cleanads");
+        window.CleanAds.banner({ placementId: id, container: $("cleanBannerSlot") });
+        cleanBannerMounted = true;
+    } catch {
+        box.hidden = true; // реклама не загрузилась — приложение работает как обычно
+    }
+}
+
+async function loadAdBanner() {
+    renderCleanBanner();
+    const banner = $("adBanner");
+    banner.hidden = true;
+    if (!state.online || !tg?.initData || plan() !== "free") return;
+    try {
+        const { ad } = await api("/api/ads/feed");
+        if (!ad) return;
+        const media = $("adMedia2");
+        media.replaceChildren();
+        if (ad.kind === "video") {
+            const video = el("video");
+            video.src = ad.mediaUrl;
+            video.muted = true;
+            video.loop = true;
+            video.autoplay = true;
+            video.playsInline = true;
+            media.appendChild(video);
+        } else {
+            const img = el("img");
+            img.alt = "";
+            img.src = ad.mediaUrl;
+            media.appendChild(img);
+        }
+        $("adBannerTitle").textContent = ad.title || "";
+        if (ad.linkUrl) {
+            banner.href = ad.linkUrl;
+            banner.onclick = () => { api("/api/ads/event", { id: ad.id, type: "click" }).catch(() => {}); };
+        } else {
+            banner.removeAttribute("href");
+            banner.onclick = null;
+        }
+        banner.hidden = false;
+    } catch { /* не критично */ }
+}
+
+// ---------------------------------------------------------------------------
+// Пакеты Premium 7 / 30 / 90 дней
+// ---------------------------------------------------------------------------
+
+function renderPackPrices() {
+    const packs = state.me?.packs || { 7: { stars: 89 }, 30: { stars: 299 }, 90: { stars: 749 } };
+    const first = state.me?.firstOffer?.[7];
+    $("pack7").textContent = first ? t("packs.first", { stars: first }) : t("packs.buy", { stars: packs[7].stars });
+    $("pack30").textContent = t("packs.buy", { stars: packs[30].stars });
+    $("pack90").textContent = t("packs.buy", { stars: packs[90].stars });
+    $("pack7").dataset.price = first || packs[7].stars;
+    $("pack90").dataset.price = packs[90].stars;
+}
+
+async function buyPack(button) {
+    if (!tg?.initData || typeof tg.openInvoice !== "function") {
+        showMessage(t("pay.opentg.title"), t("pay.opentg.text"));
+        return;
+    }
+    if (!state.online) { toast(t("net.offline")); return; }
+    const days = Number(button.dataset.days);
+    const stars = button.dataset.price;
+    if (!(await confirmDialog(t("sub.confirm.title"), t("packs.confirm", { days, stars }), t("sub.confirm.ok")))) return;
+    button.disabled = true;
+    try {
+        const invoice = await api("/api/pack-invoice", { days });
+        if (!invoice.invoiceUrl) throw new Error(t("pay.invoice.fail"));
+        tg.openInvoice(invoice.invoiceUrl, async status => {
+            button.disabled = false;
+            if (status === "paid") {
+                haptic("medium");
+                const before = state.me?.bonusUntil || 0;
+                for (let attempt = 0; attempt < 12; attempt++) {
+                    await new Promise(resolve => setTimeout(resolve, 1500));
+                    try {
+                        const me = await api("/api/me");
+                        if ((me.bonusUntil || 0) > before) { setMe(me); break; }
+                    } catch { /* повтор */ }
+                }
+                showMessage(t("pay.accepted"), t("pay.accepted.text"));
+                enforceEffectAccess();
+                refreshOpenLists();
+            } else if (status === "failed") {
+                showMessage(t("pay.failed"), t("pay.failed.text"));
+            }
+        });
+    } catch (error) {
+        button.disabled = false;
+        showMessage(t("pay.open.fail"), error.message || t("pay.invoice.fail"));
+    }
+}
+for (const button of $$("#packs [data-days]")) button.addEventListener("click", () => buyPack(button));
+$("pack30").addEventListener("click", () => buyPlan("premium", $("pack30").dataset.price, $("pack30")));
+
+function renderGrowthFromMe() {
+    renderPackPrices();
+    $("adminOpenBtn").hidden = !state.me?.isAdmin;
+}
+
+function loadGrowth() {
+    renderGrowthFromMe();
+    loadStats();
+    loadReferral();
+    loadAdsStatus();
+}
+
+$("adminOpenBtn").addEventListener("click", () => showView("admin"));
+
+// ---------------------------------------------------------------------------
+// Панель администратора
+// ---------------------------------------------------------------------------
+
+const fmt = n => Number(n || 0).toLocaleString(lang);
+
+async function loadAdmin() {
+    if (!state.me?.isAdmin || !state.online) return;
+    try {
+        const [s, premium, ads] = await Promise.all([api("/api/admin/stats"), api("/api/admin/premium"), api("/api/admin/ads")]);
+        const box = $("adminStats");
+        box.replaceChildren(
+            statTile(t("admin.users"), fmt(s.users.total)),
+            statTile(t("admin.users.new"), fmt(s.users.new7d)),
+            statTile(t("admin.users.active"), fmt(s.users.activeToday)),
+            statTile(t("admin.premium"), fmt(s.premium.paidPremium)),
+            statTile(t("admin.pro"), fmt(s.premium.paidPro)),
+            statTile(t("admin.bonus"), fmt(s.premium.bonus)),
+            statTile(t("admin.revenue"), `⭐ ${fmt(s.revenue.stars)}`),
+            statTile(t("admin.revenue30"), `⭐ ${fmt(s.revenue.stars30d)}`),
+            statTile(t("admin.tracks"), fmt(s.content.tracks)),
+            statTile(t("admin.plays"), `${fmt(s.content.plays)} / ${fmt(s.content.plays7d)}`),
+            statTile(t("admin.pending"), fmt(s.content.pendingSubmissions)),
+            statTile(t("admin.refs"), `${fmt(s.referrals.qualified)} / ${fmt(s.referrals.total)}`),
+            statTile(t("admin.rewarded"), `${fmt(s.rewardedAds.today)} / ${fmt(s.rewardedAds.total)}`),
+            statTile(t("admin.inhouse"), `${fmt(s.inhouseAds.impressions)} / ${fmt(s.inhouseAds.clicks)}`)
+        );
+        renderAdminPremium(premium.users);
+        renderAdminAds(ads.ads);
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+function renderAdminPremium(users) {
+    const box = $("adminPremium");
+    box.replaceChildren();
+    if (!users.length) { box.append(el("div", "growth-text", t("admin.none"))); return; }
+    for (const u of users) {
+        const until = Math.max(u.paidUntil || 0, u.bonusUntil || 0);
+        const row = el("div", "admin-row");
+        row.append(
+            el("span", "admin-name", u.name || u.username || u.id),
+            el("span", "admin-meta", `${u.plan ? u.plan.toUpperCase() : "BONUS"} · ${I18N.formatDate(until, lang)}`)
+        );
+        box.append(row);
+    }
+}
+
+function renderAdminAds(ads) {
+    const box = $("adminAds");
+    box.replaceChildren();
+    if (!ads.length) { box.append(el("div", "growth-text", t("admin.none"))); return; }
+    for (const ad of ads) {
+        const row = el("div", "admin-row");
+        row.append(el("span", "admin-name", `${ad.kind === "video" ? "▶" : "▣"} ${ad.title || ad.mediaUrl}`));
+        row.append(el("span", "admin-meta", `${ad.impressions} / ${ad.clicks}`));
+        const toggle = el("button", "ghost-btn small", t(ad.active ? "admin.ad.off" : "admin.ad.on"));
+        toggle.type = "button";
+        toggle.addEventListener("click", async () => {
+            renderAdminAds((await api("/api/admin/ads", { action: "toggle", id: ad.id })).ads);
+        });
+        const remove = el("button", "ghost-btn small danger", t("admin.ad.delete"));
+        remove.type = "button";
+        remove.addEventListener("click", async () => {
+            renderAdminAds((await api("/api/admin/ads", { action: "delete", id: ad.id })).ads);
+        });
+        row.append(toggle, remove);
+        box.append(row);
+    }
+}
+
+$("adAdd").addEventListener("click", async () => {
+    try {
+        const result = await api("/api/admin/ads", {
+            action: "create",
+            kind: $("adKind").value,
+            title: $("adTitle").value,
+            mediaUrl: $("adMedia").value,
+            linkUrl: $("adLink").value
+        });
+        renderAdminAds(result.ads);
+        toast(t("admin.ad.saved"));
+        for (const id of ["adTitle", "adMedia", "adLink"]) $(id).value = "";
+    } catch (error) {
+        toast(error.message);
+    }
+});
+
 // ---------------------------------------------------------------------------
 // Сеть, язык, запуск
 // ---------------------------------------------------------------------------
@@ -1823,6 +2322,8 @@ async function boot() {
     enforceEffectAccess();
     ensureFavoriteIds();
     loadHome();
+    loadAdBanner();
+    openStartParam();
 }
 
 boot();

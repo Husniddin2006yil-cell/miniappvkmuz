@@ -78,13 +78,24 @@ export const BOT_TEXT = {
     "api.track_not_found": "Трек не найден.",
     "api.query_short": "Введите название трека или исполнителя.",
     "api.req_limit": "Лимит запросов на вашем тарифе — {n} в сутки. Попробуйте завтра или выберите тариф выше.",
-    "api.play_limit": "Дневной лимит прослушиваний ({n}) исчерпан. Оформите PRO — слушайте без ограничений.",
     "api.premium_required": "Эта функция доступна в тарифе PREMIUM.",
     "api.fav_limit": "Достигнут лимит избранного на вашем тарифе: {n}.",
     "api.pl_limit": "Можно создать не более {n} плейлистов.",
     "api.pl_tracks_limit": "В плейлисте не может быть больше {n} треков.",
     "api.pl_name": "Введите название плейлиста.",
-    "api.pl_not_found": "Плейлист не найден."
+    "api.pl_not_found": "Плейлист не найден.",
+    "ref.joined": "🎉 Ваш друг запустил бота и послушал трек — приглашение засчитано. Когда он оформит Premium, вы получите бонусные дни.",
+    "ref.reward": "🎁 Ваш друг оформил Premium — вам начислено {days} дней Premium. Действует до {date}.",
+    "pack.title": "VKMUSICX Premium",
+    "pack.desc": "Premium на {days} дней. Разовая оплата, без автопродления.",
+    "pack.label": "Premium / {days} дн.",
+    "pack.ok": "Оплата подтверждена. Premium +{days} дней, действует до {date}.",
+    "api.ads_off": "Награда за рекламу сейчас недоступна.",
+    "api.ads_limit": "На сегодня лимит рекламы исчерпан или награда уже получена. Приходите завтра.",
+    "api.ads_wait": "Досмотрите рекламу до конца.",
+    "api.admin_only": "Доступно только администратору.",
+    "api.bad_ad": "Проверьте данные объявления: нужны ссылки https://.",
+    "api.ia_failed": "Не удалось получить результаты из Internet Archive. Попробуйте позже."
   },
 
   en: {
@@ -149,13 +160,24 @@ export const BOT_TEXT = {
     "api.track_not_found": "Track not found.",
     "api.query_short": "Enter a track or artist name.",
     "api.req_limit": "Your plan allows {n} requests per day. Try again tomorrow or choose a higher plan.",
-    "api.play_limit": "You have reached the daily listening limit ({n}). Get PRO to listen without limits.",
     "api.premium_required": "This feature is available with PREMIUM.",
     "api.fav_limit": "You have reached the favorites limit for your plan: {n}.",
     "api.pl_limit": "You can create up to {n} playlists.",
     "api.pl_tracks_limit": "A playlist cannot hold more than {n} tracks.",
     "api.pl_name": "Enter a playlist name.",
-    "api.pl_not_found": "Playlist not found."
+    "api.pl_not_found": "Playlist not found.",
+    "ref.joined": "🎉 Your friend started the bot and listened to a track — the invite counts. When they get Premium, you will receive bonus days.",
+    "ref.reward": "🎁 Your friend bought Premium — you received {days} days of Premium, valid until {date}.",
+    "pack.title": "VKMUSICX Premium",
+    "pack.desc": "Premium for {days} days. One-time payment, no auto-renewal.",
+    "pack.label": "Premium / {days} days",
+    "pack.ok": "Payment confirmed. Premium +{days} days, valid until {date}.",
+    "api.ads_off": "Ad rewards are not available right now.",
+    "api.ads_limit": "The ad limit for today is used up or the reward is already claimed. Come back tomorrow.",
+    "api.ads_wait": "Please watch the ad to the end.",
+    "api.admin_only": "Administrators only.",
+    "api.bad_ad": "Check the ad data: https:// links are required.",
+    "api.ia_failed": "Could not get results from Internet Archive. Try again later."
   },
 
   uz: {
@@ -220,13 +242,24 @@ export const BOT_TEXT = {
     "api.track_not_found": "Trek topilmadi.",
     "api.query_short": "Trek yoki ijrochi nomini kiriting.",
     "api.req_limit": "Tarifingizda kuniga {n} ta so'rov mumkin. Ertaga urinib ko'ring yoki yuqoriroq tarifni tanlang.",
-    "api.play_limit": "Kunlik tinglash limiti ({n}) tugadi. Cheklovsiz tinglash uchun PRO'ni oling.",
     "api.premium_required": "Bu funksiya PREMIUM tarifida mavjud.",
     "api.fav_limit": "Tarifingizdagi sevimlilar limitiga yetdingiz: {n}.",
     "api.pl_limit": "Eng ko'pi bilan {n} ta pleylist yaratish mumkin.",
     "api.pl_tracks_limit": "Pleylistda {n} tadan ortiq trek bo'lishi mumkin emas.",
     "api.pl_name": "Pleylist nomini kiriting.",
-    "api.pl_not_found": "Pleylist topilmadi."
+    "api.pl_not_found": "Pleylist topilmadi.",
+    "ref.joined": "🎉 Do'stingiz botni ishga tushirdi va trek tingladi — taklif hisobga olindi. U Premium olganda sizga bonus kunlar beriladi.",
+    "ref.reward": "🎁 Do'stingiz Premium oldi — sizga {days} kun Premium berildi. {date} gacha amal qiladi.",
+    "pack.title": "VKMUSICX Premium",
+    "pack.desc": "{days} kunlik Premium. Bir martalik to'lov, avtomatik yangilanmaydi.",
+    "pack.label": "Premium / {days} kun",
+    "pack.ok": "To'lov tasdiqlandi. Premium +{days} kun, {date} gacha amal qiladi.",
+    "api.ads_off": "Reklama uchun mukofot hozir mavjud emas.",
+    "api.ads_limit": "Bugungi reklama limiti tugadi yoki mukofot allaqachon olingan. Ertaga qaytib keling.",
+    "api.ads_wait": "Reklamani oxirigacha ko'ring.",
+    "api.admin_only": "Faqat administrator uchun.",
+    "api.bad_ad": "E'lon ma'lumotlarini tekshiring: https:// havolalar kerak.",
+    "api.ia_failed": "Internet Archive natijalarini olib bo'lmadi. Keyinroq urinib ko'ring."
   }
 };
 

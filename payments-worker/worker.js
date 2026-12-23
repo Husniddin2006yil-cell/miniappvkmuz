@@ -1,4 +1,6 @@
 import { LANGS, LOCALES, normalizeLang, botText as tr } from "./texts.js";
+import { createGrowth, packPrices } from "./growth.js";
+import { searchArchive } from "./archive.js";
 
 const PLANS = {
   pro: { name: "PRO", stars: 99 },
@@ -11,7 +13,7 @@ const TELEGRAM_FILE_API = "https://api.telegram.org/file/bot";
 
 // Что доступно на каждом тарифе. null = без ограничений.
 const LIMITS = {
-  free: { dailyPlays: 20, dailyRequests: 3, favorites: 20, playlists: 0, playlistTracks: 0, downloads: false },
+  free: { dailyPlays: null, dailyRequests: 3, favorites: 20, playlists: 0, playlistTracks: 0, downloads: false },
   pro: { dailyPlays: null, dailyRequests: 10, favorites: 100, playlists: 0, playlistTracks: 0, downloads: false },
   premium: { dailyPlays: null, dailyRequests: 30, favorites: 1000, playlists: 50, playlistTracks: 500, downloads: true },
 };
@@ -30,15 +32,9 @@ class UserError extends Error {
   }
 }
 
+// Прослушивание и поиск безлимитны для всех тарифов (dailyPlays всегда null).
 function limitsFor(env, plan) {
-  const limits = { ...(LIMITS[plan] || LIMITS.free) };
-  if (plan === "free") {
-    const configured = Number(env.FREE_DAILY_PLAYS);
-    if (env.FREE_DAILY_PLAYS !== undefined && env.FREE_DAILY_PLAYS !== "" && Number.isInteger(configured) && configured >= 0) {
-      limits.dailyPlays = configured;
-    }
-  }
-  return limits;
+  return { ...(LIMITS[plan] || LIMITS.free) };
 }
 
 function formatDate(lang, seconds) {
@@ -243,6 +239,7 @@ async function cancelSubscription(env, userId, lang) {
 }
 
 async function answerPreCheckout(env, query) {
+  if (G.isPackPayload(query.invoice_payload)) return G.answerPackPreCheckout(env, query);
   const order = await env.DB.prepare(
     "SELECT tg_user_id, plan, amount, currency, status FROM orders WHERE order_id = ?"
   ).bind(query.invoice_payload || "").first();
@@ -265,6 +262,7 @@ async function answerPreCheckout(env, query) {
 }
 
 async function recordSuccessfulPayment(env, message, updateId) {
+  if (G.isPackPayload(message.successful_payment?.invoice_payload)) return G.recordPackPayment(env, message, updateId);
   const payment = message.successful_payment;
   const userId = String(message.from?.id || "");
   const orderId = String(payment.invoice_payload || "");
@@ -311,6 +309,8 @@ async function recordSuccessfulPayment(env, message, updateId) {
     chat_id: message.chat.id,
     text: tr(lang, "pay.ok", { plan: plan?.name || order.plan.toUpperCase(), date: formatDate(lang, expiry) }),
   }).catch(error => console.error("Could not send payment receipt message", error.message));
+  // Награда пригласившему: только за первую оплату PREMIUM (не за автопродление), один раз на charge_id.
+  if (order.plan === "premium" && isFirst) await G.rewardInviter(env, userId, chargeId, Number(payment.total_amount));
 }
 
 async function handleMessage(env, message) {
@@ -331,6 +331,14 @@ async function handleMessage(env, message) {
 
   const lang = await getUserLang(env, userId, message.from.language_code);
   const send = (body, extra = {}) => telegramApi(env, "sendMessage", { chat_id: message.chat.id, text: body, ...extra });
+  try {
+    // Реферальная ссылка t.me/bot?start=r<id>: сначала привязка (пока пользователь ещё «новый»), потом учёт.
+    const refMatch = startMatch && String(startMatch[1] || "").trim().match(/^r(\d{1,15})$/i);
+    if (refMatch && message.chat.type === "private") await G.attachReferral(env, userId, refMatch[1]);
+    await G.touchUser(env, message.from);
+  } catch (error) {
+    console.error("Growth bookkeeping failed", error?.message || "unknown");
+  }
 
   if (command === "/requests") {
     if (isAdmin(env, userId)) await listOpenRequests(env, message.chat.id, lang);
@@ -836,7 +844,10 @@ async function authenticateMiniApp(request, env) {
 
 async function currentPlan(env, userId) {
   const sub = await getSubscription(env, userId);
-  return { sub, plan: sub.active ? sub.plan : "free" };
+  // Бонусные дни (реклама, друзья, пакеты 7/90 дней) дают полный PREMIUM.
+  const bonusUntil = await G.bonusUntil(env, userId);
+  const plan = bonusUntil ? "premium" : sub.active ? sub.plan : "free";
+  return { sub, plan, bonusUntil };
 }
 
 function requirePremium(limits, lang) {
@@ -856,13 +867,27 @@ function publicLimits(limits) {
 
 const today = () => Math.floor(Date.now() / 86_400_000);
 
+async function searchArchiveCached(query) {
+  const key = new Request(`https://cache.internal/ia?q=${encodeURIComponent(String(query || "").toLowerCase().trim())}`);
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const hit = cache ? await cache.match(key).catch(() => null) : null;
+  if (hit) return hit.json();
+  const result = await searchArchive(query);
+  if (cache && result.tracks.length) {
+    await cache.put(key, new Response(JSON.stringify(result), { headers: { "Cache-Control": "max-age=3600", "Content-Type": "application/json" } })).catch(() => {});
+  }
+  return result;
+}
+
+const G = createGrowth({ UserError, tr, telegramApi, safeEqual, getUserLang, isAdmin, publicTracks, TRACK_COLUMNS, formatDate, today });
+
 async function buildMe(env, auth, lang) {
-  const { sub, plan } = await currentPlan(env, auth.userId);
+  const { sub, plan, bonusUntil } = await currentPlan(env, auth.userId);
   const limits = limitsFor(env, plan);
   await saveUserLang(env, auth.userId, lang, false).catch(() => {});
-  const [saved, plays, requests, favorites] = await Promise.all([
+  await G.touchUser(env, auth.user).catch(() => {});
+  const [saved, requests, favorites] = await Promise.all([
     env.DB.prepare("SELECT lang FROM user_settings WHERE tg_user_id = ?").bind(auth.userId).first(),
-    env.DB.prepare("SELECT COUNT(*) AS total FROM play_log WHERE tg_user_id = ? AND day = ?").bind(auth.userId, today()).first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM music_requests WHERE tg_user_id = ? AND created_at > ?")
       .bind(auth.userId, Math.floor(Date.now() / 1000) - 86_400).first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM favorites WHERE tg_user_id = ?").bind(auth.userId).first(),
@@ -872,10 +897,15 @@ async function buildMe(env, auth, lang) {
     active: sub.active,
     expiresAt: sub.expiresAt,
     autoRenew: sub.autoRenew,
+    userId: auth.userId,
+    isAdmin: isAdmin(env, auth.userId),
+    bonusUntil,
+    firstOffer: await G.firstPurchaseOffer(env, auth.userId),
+    bannerPlacementId: env.CLEANADS_BANNER_PLACEMENT_ID || null,
+    packs: { 7: { stars: packPrices(env)[7] }, 30: { stars: PLANS.premium.stars }, 90: { stars: packPrices(env)[90] } },
     lang: LANGS.includes(saved?.lang) ? saved.lang : lang,
     limits: publicLimits(limits),
     usage: {
-      playsToday: Number(plays?.total || 0),
       requestsToday: Number(requests?.total || 0),
       favorites: Number(favorites?.total || 0),
     },
@@ -894,28 +924,11 @@ async function streamUrlFor(env, origin, trackId) {
   return `${origin}/api/stream?id=${trackId}&t=${await signToken(await tokenKey(env.BOT_TOKEN), "stream", trackId, exp)}`;
 }
 
-// Выдаёт ссылку на воспроизведение. На бесплатном тарифе считает уникальные треки за день.
+// Выдаёт ссылку на воспроизведение. Ограничений на количество прослушиваний нет.
 async function authorizePlay(env, origin, auth, trackIdRaw, lang) {
   const trackId = await requireTrack(env, trackIdRaw, lang);
-  const { plan } = await currentPlan(env, auth.userId);
-  const limit = limitsFor(env, plan).dailyPlays;
-  let remaining = null;
-  if (limit !== null) {
-    const day = today();
-    const seen = await env.DB.prepare("SELECT 1 AS ok FROM play_log WHERE tg_user_id = ? AND day = ? AND track_id = ?")
-      .bind(auth.userId, day, trackId).first();
-    const used = Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM play_log WHERE tg_user_id = ? AND day = ?")
-      .bind(auth.userId, day).first())?.total || 0);
-    if (!seen && used >= limit) throw new UserError(tr(lang, "api.play_limit", { n: limit }), 429, "play_limit");
-    if (!seen) {
-      await env.DB.batch([
-        env.DB.prepare("INSERT OR IGNORE INTO play_log (tg_user_id, day, track_id) VALUES (?, ?, ?)").bind(auth.userId, day, trackId),
-        env.DB.prepare("DELETE FROM play_log WHERE day < ?").bind(day - 7),
-      ]);
-    }
-    remaining = Math.max(0, limit - used - (seen ? 0 : 1));
-  }
-  return { streamUrl: await streamUrlFor(env, origin, trackId), remaining };
+  await G.recordListenStart(env, auth.userId, trackId).catch(error => console.error("listen log failed", error?.message));
+  return { streamUrl: await streamUrlFor(env, origin, trackId), remaining: null };
 }
 
 async function handleFavorites(env, origin, auth, body, lang) {
@@ -1064,6 +1077,15 @@ async function handleMiniAppApi(request, env, url) {
       await saveUserLang(env, auth.userId, chosen, true);
       return reply({ ok: true, lang: chosen });
     }
+    case "/api/ia/search": {
+      // Дополнительный источник. Ошибка архива не ломает основной поиск: клиент просто покажет «ничего не найдено».
+      try {
+        return reply(await searchArchiveCached(body.query));
+      } catch (error) {
+        console.error("Internet Archive search failed", error?.message || "unknown");
+        return jsonResponse(request, { error: tr(lang, "api.ia_failed"), code: "ia_failed" }, 502);
+      }
+    }
     case "/api/search": return reply({ query: String(body.query || ""), tracks: await publicTracks(env, origin, await searchTracks(env, body.query)) });
     case "/api/tracks": return reply(await handleTracksByIds(env, origin, body));
     case "/api/play": return reply(await authorizePlay(env, origin, auth, body.trackId, lang));
@@ -1081,13 +1103,38 @@ async function handleMiniAppApi(request, env, url) {
       }
     }
     case "/api/cancel": return reply(await cancelSubscription(env, auth.userId, lang));
+    case "/api/pack-invoice": {
+      try {
+        return reply(await G.createPackInvoice(env, auth.userId, body.days, lang));
+      } catch (error) {
+        const message = error instanceof UserError ? error.message : tr(lang, "invoice.failed");
+        return jsonResponse(request, { error: message, code: "invoice" }, 409);
+      }
+    }
+    case "/api/listen": return reply(await G.addListenSeconds(env, auth.userId, body));
+    case "/api/stats": return reply(await G.userStats(env, origin, auth.userId));
+    case "/api/referral": return reply(await G.referralInfo(env, auth.userId));
+    case "/api/ads/status": return reply(await G.adsStatus(env, auth.userId));
+    case "/api/ads/start": return reply(await G.adsStart(env, auth.userId, lang));
+    case "/api/ads/complete": return reply(await G.adsComplete(env, auth.userId, body.viewId, lang));
+    case "/api/ads/feed": {
+      const { plan } = await currentPlan(env, auth.userId);
+      return reply(plan === "free" ? await G.adsFeed(env) : { ad: null });
+    }
+    case "/api/ads/event": return reply(await G.adsEvent(env, body));
+    case "/api/admin/stats": G.requireAdmin(env, auth.userId, lang); return reply(await G.adminStats(env));
+    case "/api/admin/premium": G.requireAdmin(env, auth.userId, lang); return reply(await G.adminPremiumList(env));
+    case "/api/admin/ads": G.requireAdmin(env, auth.userId, lang); return reply(await G.adminAds(env, body, lang));
     default: return jsonResponse(request, { error: tr(lang, "api.not_found") }, 404);
   }
 }
 
 const MINI_APP_ROUTES = new Set([
-  "/api/me", "/api/settings", "/api/search", "/api/tracks", "/api/play", "/api/download",
+  "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/tracks", "/api/play", "/api/download",
   "/api/favorites", "/api/playlists", "/api/request", "/api/status", "/api/create-invoice", "/api/cancel",
+  "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral",
+  "/api/ads/status", "/api/ads/start", "/api/ads/complete", "/api/ads/feed", "/api/ads/event",
+  "/api/admin/stats", "/api/admin/premium", "/api/admin/ads",
 ]);
 
 async function deriveWebhookSecret(botToken) {
@@ -1216,6 +1263,15 @@ export default {
         return textResponse(tr(LANGS.includes(requested) ? requested : "ru", "terms"));
       }
       if (MINI_APP_ROUTES.has(url.pathname) && request.method === "POST") return await handleMiniAppApi(request, env, url);
+      if (url.pathname === "/api/ads/reward" && request.method === "GET") {
+        // Серверное уведомление от провайдера рекламы (адрес с секретом задаётся в кабинете провайдера).
+        const ok = await G.adsProviderCallback(env, url);
+        return textResponse(ok ? "ok" : "ignored", ok ? 200 : 403);
+      }
+      if (url.pathname === "/api/ads/cleanads" && request.method === "GET") {
+        const ok = await G.cleanAdsCallback(env, url);
+        return textResponse(ok ? "ok" : "ignored", ok ? 200 : 403);
+      }
       if (url.pathname === "/api/stream" && (request.method === "GET" || request.method === "HEAD")) return await handleStream(request, env, url);
       if (url.pathname === "/api/cover" && request.method === "GET") return await handleCover(request, env, url);
       if (url.pathname === "/telegram/webhook" && request.method === "POST") {

@@ -44,6 +44,7 @@
         <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></symbol>
         <symbol id="i-trash" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></symbol>
         <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z"/></symbol>
+        <symbol id="i-share" viewBox="0 0 24 24"><path d="M18 16.1c-.76 0-1.44.3-1.96.77L8.91 12.7a3.3 3.3 0 0 0 0-1.4l7.05-4.11A3 3 0 1 0 15 5c0 .24.04.47.09.7L8.04 9.81a3 3 0 1 0 0 4.38l7.12 4.16c-.05.21-.08.43-.08.65A2.92 2.92 0 1 0 18 16.1z"/></symbol>
         <symbol id="i-note" viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></symbol>
         <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8z"/></symbol>
     </defs>
@@ -71,6 +72,17 @@
 
         <!-- ГЛАВНАЯ -->
         <section class="view active" id="view-home" data-view="home">
+
+            <div class="clean-banner" id="cleanBanner" hidden>
+                <span class="ad-label" data-i18n="ad.label"></span>
+                <div id="cleanBannerSlot"></div>
+            </div>
+
+            <a class="ad-banner" id="adBanner" hidden target="_blank" rel="noopener noreferrer">
+                <span class="ad-label" data-i18n="ad.label"></span>
+                <div class="ad-media" id="adMedia2"></div>
+                <div class="ad-title" id="adBannerTitle"></div>
+            </a>
 
             <div class="hero">
                 <div class="hero-glow" aria-hidden="true"></div>
@@ -135,6 +147,14 @@
                 <h2 id="searchTitle"></h2>
                 <div class="status" id="searchStatus" role="status" aria-live="polite"></div>
                 <ul class="track-list" id="searchList"></ul>
+            </div>
+
+            <div class="block growth-card" id="iaBlock" hidden>
+                <h2 data-i18n="ia.title"></h2>
+                <p class="growth-text" data-i18n="ia.note"></p>
+                <button class="ghost-btn small" id="iaBtn" type="button" data-i18n="ia.btn"></button>
+                <div class="status" id="iaStatus" role="status" aria-live="polite"></div>
+                <ul class="track-list" id="iaList"></ul>
             </div>
 
             <div class="request-box" id="requestBox" hidden>
@@ -232,6 +252,29 @@
 
 
         <!-- PREMIUM И ПРОФИЛЬ -->
+        <section class="view" id="view-admin" data-view="admin">
+            <div class="block growth-card">
+                <button class="ghost-btn small" type="button" data-go="premium" data-i18n="admin.back"></button>
+                <h2 data-i18n="admin.title"></h2>
+                <div class="admin-stats" id="adminStats"></div>
+            </div>
+            <div class="block growth-card">
+                <h2 data-i18n="admin.ads.title"></h2>
+                <div class="admin-form">
+                    <select id="adKind"><option value="image" data-i18n="admin.ad.image"></option><option value="video" data-i18n="admin.ad.video"></option></select>
+                    <input id="adTitle" type="text" maxlength="80" data-i18n-placeholder="admin.ad.name">
+                    <input id="adMedia" type="url" data-i18n-placeholder="admin.ad.media">
+                    <input id="adLink" type="url" data-i18n-placeholder="admin.ad.link">
+                    <button class="primary-btn small" id="adAdd" type="button" data-i18n="admin.ad.add"></button>
+                </div>
+                <div id="adminAds"></div>
+            </div>
+            <div class="block growth-card">
+                <h2 data-i18n="admin.premium.list"></h2>
+                <div id="adminPremium"></div>
+            </div>
+        </section>
+
         <section class="view" id="view-premium" data-view="premium">
 
             <section class="user-card" id="profile">
@@ -241,7 +284,34 @@
                     <div class="user-status" id="userStatus"></div>
                     <div class="user-usage" id="userUsage"></div>
                     <button class="cancel-subscription-btn" id="cancelSubscriptionBtn" type="button" data-i18n="cancel.btn" hidden></button>
+                    <button class="cancel-subscription-btn" id="adminOpenBtn" type="button" data-i18n="admin.open" hidden></button>
                 </div>
+            </section>
+
+            <section class="block growth-card" id="adsCard" hidden>
+                <h2 data-i18n="ads.title"></h2>
+                <p class="growth-text" id="adsDesc"></p>
+                <div class="progress"><div class="progress-fill" id="adsFill"></div></div>
+                <div class="growth-row">
+                    <span class="growth-count" id="adsCount"></span>
+                    <button class="primary-btn small" id="adsBtn" type="button" data-i18n="ads.btn"></button>
+                </div>
+            </section>
+
+            <section class="block growth-card" id="statsCard">
+                <h2 data-i18n="stats.title"></h2>
+                <div class="stats-grid" id="statsGrid"></div>
+            </section>
+
+            <section class="block growth-card" id="refCard">
+                <h2 data-i18n="ref.title"></h2>
+                <p class="growth-text" id="refDesc"></p>
+                <input class="ref-link" id="refLink" type="text" readonly>
+                <div class="growth-row">
+                    <button class="primary-btn small" id="refShare" type="button" data-i18n="ref.share"></button>
+                    <button class="ghost-btn small" id="refCopy" type="button" data-i18n="ref.copy"></button>
+                </div>
+                <div class="growth-count" id="refStats"></div>
             </section>
 
             <div class="block">
@@ -297,6 +367,16 @@
                     </div>
                 </div>
 
+            </section>
+
+            <section class="block growth-card" id="packs">
+                <h2 data-i18n="packs.title"></h2>
+                <div class="pack-grid">
+                    <div class="pack"><div class="pack-days" data-i18n="packs.d7"></div><button class="buy-btn" id="pack7" type="button" data-days="7"></button></div>
+                    <div class="pack"><div class="pack-days" data-i18n="packs.d30"></div><button class="buy-btn" id="pack30" type="button" data-plan="premium" data-price="299"></button></div>
+                    <div class="pack"><div class="pack-days" data-i18n="packs.d90"></div><button class="buy-btn" id="pack90" type="button" data-days="90"></button></div>
+                </div>
+                <p class="growth-text" data-i18n="packs.note"></p>
             </section>
 
             <section class="features" id="effects">
@@ -368,6 +448,7 @@
                 <div class="np-artist" id="npArtist"></div>
             </div>
             <button class="icon-btn big" id="npFav" type="button" aria-pressed="false" data-i18n-aria="aria.favorite"><svg class="ico"><use href="#i-heart"/></svg></button>
+            <button class="icon-btn big" id="npShare" type="button" data-i18n-aria="share.btn"><svg class="ico"><use href="#i-share"/></svg></button>
             <button class="icon-btn big" id="npDownload" type="button" data-i18n-aria="aria.download"><svg class="ico"><use href="#i-download"/></svg></button>
         </div>
 
