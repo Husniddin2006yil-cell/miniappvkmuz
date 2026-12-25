@@ -12,6 +12,7 @@ const read = relative => readFileSync(new URL(relative, import.meta.url), "utf8"
 const starsSchema = read("../migrations/0001_existing_stars.sql");
 const legacyMusicSchema = read("../migrations/0002_music_platform.sql");
 const migration = read("../migrations/0003_music_v2_compat.sql");
+const adminTools = read("../migrations/0006_admin_tools.sql");
 const currentSchema = read("../schema.sql");
 
 function rows(db, table, orderBy) {
@@ -42,6 +43,7 @@ test("actual repository 0002 schema upgrades without losing Stars or music data"
   ].map(([table, key]) => [table, rows(db, table, key)]));
 
   sql.exec(migration);
+  sql.exec(adminTools);
   sql.exec(currentSchema); // Applying the idempotent base schema afterward must remain safe.
 
   for (const [table, key] of [["orders", "order_id"], ["payments", "charge_id"], ["subscriptions", "tg_user_id"], ["webhook_updates", "update_id"]]) {

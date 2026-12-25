@@ -442,6 +442,84 @@ await scenario("подборки: «Для вас», топ недели, нов
   } finally { await h.close(); }
 });
 
+await scenario("YouTube: поиск по кнопке, обложка и длительность, видимый встроенный плеер, закрытие убирает iframe", async () => {
+  const h = await startHarness({ extraEnv: { YOUTUBE_API_KEY: "TEST_KEY" } });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const u = String(typeof input === "string" ? input : input.url);
+    if (u.startsWith("https://www.googleapis.com/youtube/v3/search")) return Response.json({ items: [{ id: { videoId: "aaaaaaaaaaa" } }] });
+    if (u.startsWith("https://www.googleapis.com/youtube/v3/videos")) return Response.json({ items: [{ id: "aaaaaaaaaaa", snippet: { title: "Yt Song", channelTitle: "Yt Artist", liveBroadcastContent: "none" }, contentDetails: { duration: "PT3M5S" }, status: { embeddable: true, privacyStatus: "public" } }] });
+    return realFetch(input, init);
+  };
+  try {
+    const { page, context } = await openApp(browser, h);
+    await context.route("https://i.ytimg.com/**", route => route.fulfill({ status: 200, contentType: "image/gif", body: Buffer.from("R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==", "base64") }));
+    await context.route("https://www.youtube-nocookie.com/**", route => route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>player</body></html>" }));
+    await page.waitForSelector("#homeList .track-row");
+    await go(page, "search");
+    await page.fill("#searchInput", "yt artist");
+    await page.waitForSelector("#ytBlock:not([hidden])");
+    await page.click("#ytBtn");
+    await page.waitForSelector("#ytList .track-row");
+    const row = await page.textContent("#ytList .track-row");
+    assert.match(row, /Yt Song/);
+    assert.match(row, /Yt Artist/);
+    assert.match(row, /3:05/);
+    await page.click("#ytList .track-main");
+    await page.waitForSelector("#sheetBody .yt-frame iframe");
+    assert.match(await page.getAttribute("#sheetBody iframe", "src"), /^https:\/\/www\.youtube-nocookie\.com\/embed\/aaaaaaaaaaa\?/);
+    assert.ok(await page.isVisible("#sheetBody .yt-frame"));
+    await page.click("#sheetBody .yt-actions .ghost-btn:last-child");
+    await page.waitForFunction(() => !document.querySelector("#sheetBody iframe"), null, { timeout: 3000 });
+    await shot(page, "26-youtube");
+  } finally { globalThis.fetch = realFetch; await h.close(); }
+});
+
+await scenario("v9: админ правит и скрывает трек, дарит Premium; Premium: «играть следующим», ссылка на плейлист, итоги месяца", async () => {
+  const h = await startHarness({ extraEnv: { ADMIN_IDS: "777" }, tracks: 3 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    const rowsBefore = await page.locator("#homeList .track-row").count();
+    // правка названия
+    await page.locator("#homeList .track-row .icon-btn").first().click();
+    await page.getByText("Править или скрыть трек").click();
+    await page.waitForSelector("#sheetBody input.sheet-input");
+    await page.locator("#sheetBody input.sheet-input").first().fill("Renamed Song");
+    await page.getByRole("button", { name: "Сохранить" }).click();
+    await page.waitForFunction(() => document.getElementById("sheet").hidden || !document.getElementById("sheet").classList.contains("open"));
+    assert.equal(h.db.sqlite.prepare("SELECT title FROM tracks WHERE title = 'Renamed Song'").all().length, 1);
+    // скрытие
+    await page.locator("#homeList .track-row .icon-btn").first().click();
+    await page.getByText("Править или скрыть трек").click();
+    await page.getByRole("button", { name: "Скрыть трек" }).click();
+    await page.waitForFunction(() => document.getElementById("sheet").hidden || !document.getElementById("sheet").classList.contains("open"));
+    assert.equal(h.db.sqlite.prepare("SELECT COUNT(*) AS n FROM tracks WHERE hidden = 1").get().n, 1);
+    // подарок Premium
+    h.db.sqlite.prepare("INSERT INTO app_users (tg_user_id, first_name, first_seen, last_seen) VALUES ('4242', 'Friend', 1, 1)").run();
+    await go(page, "premium");
+    await page.click("#adminOpenBtn");
+    await page.fill("#grantId", "4242");
+    await page.fill("#grantDays", "10");
+    await page.click("#grantBtn");
+    await page.waitForFunction(() => document.querySelector("#adminPremium")?.textContent.includes("Friend"), null, { timeout: 8000 });
+    assert.equal(h.db.sqlite.prepare("SELECT COUNT(*) AS n FROM bonus_premium WHERE tg_user_id = '4242'").get().n, 1);
+    // Premium: очередь
+    h.db.sqlite.prepare("INSERT INTO bonus_premium (tg_user_id, expires_at) VALUES ('777', ?)").run(Math.floor(Date.now() / 1000) + 86400);
+    await page.reload();
+    await page.waitForSelector("#homeList .track-row");
+    await page.locator("#homeList .track-main").first().click();
+    await page.waitForFunction(() => !document.getElementById("audioPlayer").paused);
+    await page.click("#npCollapse").catch(() => {});
+    await page.locator("#homeList .track-row .icon-btn").nth(1).click();
+    await page.getByText("Играть следующим").click();
+    await page.waitForFunction(() => /Добавлено/.test(document.body.innerText));
+    await go(page, "premium");
+    await page.waitForFunction(() => document.querySelector("#recapGrid")?.textContent.length > 0);
+    await shot(page, "27-v9");
+  } finally { await h.close(); }
+});
+
 await browser.close();
 const failed = results.filter(r => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} сценариев прошли`);

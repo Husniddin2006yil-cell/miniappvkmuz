@@ -4,114 +4,187 @@ import worker from "../worker.js";
 import { BOT_TOKEN, signedInitData, post } from "./helpers/telegram.js";
 import { createD1 } from "./helpers/d1.js";
 
-const IA_LICENSE = "http://creativecommons.org/licenses/by/4.0/";
-const CC_LICENSE = "http://creativecommons.org/licenses/by/4.0/";
-
-function ccmixterTrack({ id, title, artist, name, duration = "3:05" }) {
+function audiusTrack({ id, title, artist, duration = 180, extra = {} }) {
   return {
-    upload_id: id,
-    upload_name: title,
-    user_real_name: artist,
-    user_name: artist.toLowerCase().replaceAll(" ", ""),
-    file_page_url: `https://ccmixter.org/files/${artist.toLowerCase().replaceAll(" ", "")}/${id}`,
-    license_url: CC_LICENSE,
-    files: [{
-      file_id: id + 1000,
-      file_name: `${name}.mp3`,
-      file_nicname: "mp3",
-      download_url: `https://ccmixter.org/content/${artist.toLowerCase().replaceAll(" ", "")}/${name}.mp3`,
-      file_rawsize: 200000,
-      file_format_info: { "media-type": "audio", "default-ext": "mp3", ps: duration, br: "VBR", sr: "44k", ch: "stereo" },
-      file_extra: { type: "original" },
-    }],
+    id,
+    title,
+    duration,
+    permalink: `https://audius.co/${artist.toLowerCase()}/${title.toLowerCase().replaceAll(" ", "-")}`,
+    is_streamable: true,
+    is_stream_gated: false,
+    is_download_gated: false,
+    is_unlisted: false,
+    is_delete: false,
+    is_available: true,
+    user: { name: artist, handle: artist.toLowerCase() },
+    ...extra,
   };
 }
 
-function setupFetch({ ccRows, failArchive = false, calls = [] }) {
-  const iaDocs = [{ identifier: "ia-item", title: "Song", creator: "Artist", licenseurl: IA_LICENSE }];
-  const ccDuplicate = ccmixterTrack({ id: 12, title: "Song", artist: "Artist", name: "artist-song", duration: "3:00" });
-  const ccUnique = ccmixterTrack({ id: 13, title: "Mix", artist: "DJ", name: "dj-mix", duration: "3:05" });
-  const rows = ccRows ?? [ccDuplicate, ccUnique];
+function setupFetch({ rows, failAudius = false, redirectTo = "https://creatornode.audius.co/v1/tracks/a1/stream?sig=test", calls = [] }) {
+  const tracks = rows ?? [
+    audiusTrack({ id: "a1", title: "Song", artist: "Artist" }),
+    audiusTrack({ id: "a2", title: "Song", artist: "Artist" }),
+    audiusTrack({ id: "a3", title: "Mix", artist: "DJ" }),
+  ];
   return async (input, init = {}) => {
-    const url = new URL(typeof input === "string" ? input : input.url);
+    const url = new URL(String(input));
     const headers = new Headers(init.headers || {});
     calls.push({ url, init, headers });
-    if (url.hostname === "archive.org" && url.pathname === "/advancedsearch.php") {
-      if (failArchive) return new Response("down", { status: 503 });
-      return Response.json({ response: { docs: iaDocs } });
+
+    if (url.hostname === "api.audius.co" && url.pathname === "/v1/tracks/search") {
+      if (failAudius) return new Response("down", { status: 503 });
+      return Response.json({ data: tracks });
     }
-    if (url.hostname === "archive.org" && url.pathname === "/metadata/ia-item") {
-      return Response.json({ metadata: { title: "Song", creator: "Artist", licenseurl: IA_LICENSE }, files: [{ name: "song.mp3", title: "Song", creator: "Artist", format: "VBR MP3", size: "5000000", length: "180" }] });
+    if (url.hostname === "api.audius.co" && /^\/v1\/tracks\/[A-Za-z0-9_-]+\/stream$/.test(url.pathname)) {
+      return new Response(null, { status: 302, headers: { Location: redirectTo } });
     }
-    if (url.hostname === "archive.org" && url.pathname === "/download/ia-item/song.mp3") {
-      return new Response("ID", { status: 206, headers: { "content-type": "audio/mpeg", "accept-ranges": "bytes", "content-range": "bytes 0-1/5000000" } });
-    }
-    if (url.hostname === "ccmixter.org" && url.pathname === "/api/query") {
-      if (failArchive) return Response.json([]);
-      return Response.json(url.searchParams.get("lic") === "by" ? rows : []);
-    }
-    if (url.hostname === "ccmixter.org" && url.pathname.startsWith("/content/")) {
-      if (!headers.get("Referer")?.startsWith("https://ccmixter.org/files/")) return new Response("Referer required", { status: 403 });
-      return new Response("ID", { status: 206, headers: { "content-type": "audio/mpeg", "accept-ranges": "bytes", "content-range": "bytes 0-2/200000" } });
+    if (url.hostname === "creatornode.audius.co" && url.pathname === "/v1/tracks/a1/stream") {
+      return new Response("audio-bytes", { status: 206, headers: {
+        "Content-Type": "audio/mpeg",
+        "Accept-Ranges": "bytes",
+        "Content-Range": "bytes 0-2/5000000",
+        "Content-Length": "3",
+      } });
     }
     throw new Error(`Unexpected fetch: ${url}`);
   };
 }
 
-test("/api/search merges the local library and both open sources, deduplicates, and survives a source failure", async t => {
+test("/api/search merges the local library with Audius, deduplicates, and isolates Audius failures", async t => {
   const previous = globalThis.fetch;
   t.after(() => { globalThis.fetch = previous; });
   const calls = [];
   globalThis.fetch = setupFetch({ calls });
-  const env = { DB: createD1(), BOT_TOKEN, MINI_APP_URL: "https://app.test" };
+  const DB = createD1();
+  DB.exec("INSERT INTO tracks (file_unique_id, file_id, title, performer, duration, search_text, added_at) VALUES ('local-1', 'file-1', 'Local Catalog Song', 'Library Artist', 190, 'ambient local catalog song library artist', 1)");
+  const env = {
+    DB, BOT_TOKEN, MINI_APP_URL: "https://app.test",
+    AUDIUS_API_BEARER_TOKEN: "test-api-bearer",
+  };
   const initData = await signedInitData({ id: 51, first_name: "A" });
+
   const response = await worker.fetch(post("/api/search", { initData, query: "ambient" }), env);
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.deepEqual(body.sources, { library: "ok", ia: "ok", ccmixter: "ok" });
-  assert.equal(body.tracks.length, 2, "the same title/artist from IA and ccMixter is shown once");
-  assert.deepEqual(body.tracks.map(track => track.source).sort(), ["Internet Archive", "ccMixter"].sort());
-  assert.ok(body.tracks.every(track => track.duration >= 45 && track.external && track.licenseUrl && track.quality));
-  assert.ok(calls.some(call => call.url.hostname === "archive.org"));
-  assert.equal(calls.filter(call => call.url.pathname === "/api/query").length, 3, "all ccMixter license filters run in parallel");
+  assert.deepEqual(body.sources, { library: "ok", audius: "ok" });
+  assert.equal(body.tracks.length, 3, "duplicate title and artist is shown only once; local tracks remain in the list");
+  assert.deepEqual(body.tracks.map(track => track.source).sort(), ["Audius", "Audius", "VKMuzicX"].sort());
+  const audiusTracks = body.tracks.filter(track => track.external);
+  assert.equal(audiusTracks.length, 2);
+  assert.ok(audiusTracks.every(track => track.licenseUrl === "https://audius.org/open-music-license.pdf"));
+  assert.ok(audiusTracks.some(track => track.copyrightNotice.includes("© Artist")));
+  assert.ok(calls.some(call => call.url.hostname === "api.audius.co" && call.url.pathname === "/v1/tracks/search"));
+  assert.equal(calls.some(call => call.url.hostname === "archive.org" || call.url.hostname === "ccmixter.org"), false,
+    "Archive and ccMixter are not fallback sources in unified search");
 
-  globalThis.fetch = setupFetch({ failArchive: true });
+  await worker.fetch(post("/api/search", { initData, query: "ambient" }), env);
+  assert.equal(calls.filter(call => call.url.pathname === "/v1/tracks/search").length, 2,
+    "Audius search responses are not persistently cached");
+
+  globalThis.fetch = setupFetch({ failAudius: true });
   const partial = await worker.fetch(post("/api/search", { initData, query: "ambient" }), env);
-  assert.equal(partial.status, 200, "source failure does not fail the combined route");
-  assert.deepEqual((await partial.json()).sources, { library: "ok", ia: "error", ccmixter: "ok" });
+  assert.equal(partial.status, 200, "Audius failure does not fail the combined route");
+  const partialBody = await partial.json();
+  assert.deepEqual(partialBody.sources, { library: "ok", audius: "error" });
+  assert.equal(partialBody.tracks.length, 1, "local results survive when Audius is unavailable");
+  assert.equal(partialBody.tracks[0].title, "Local Catalog Song");
 });
 
-test("external audio requires Mini App authentication, signed ticket, source allowlist and preserves Range/Referer", async t => {
+test("Audius search is read-only and requires no client-side secret in its result", async t => {
+  const previous = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previous; });
+  const calls = [];
+  globalThis.fetch = setupFetch({ calls, rows: [audiusTrack({ id: "a1", title: "Song", artist: "Artist" })] });
+  const env = { DB: createD1(), BOT_TOKEN, AUDIUS_API_BEARER_TOKEN: "test-api-bearer", AUDIUS_API_KEY: "test-api-key" };
+  const initData = await signedInitData({ id: 53, first_name: "C" });
+  const response = await worker.fetch(post("/api/search", { initData, query: "song" }), env);
+  const body = await response.json();
+  const track = body.tracks[0];
+  assert.equal(response.status, 200);
+  assert.equal(calls[0].headers.get("authorization"), "Bearer test-api-bearer");
+  assert.equal(JSON.stringify(body).includes("test-api-key"), false);
+  assert.equal(JSON.stringify(body).includes("test-api-bearer"), false);
+  assert.equal(track.upstreamUrl, "https://api.audius.co/v1/tracks/a1/stream");
+});
+
+test("Audius streaming requires Mini App authentication, signed proof, allowlisted source, and preserves Range safely", async t => {
   const previous = globalThis.fetch;
   t.after(() => { globalThis.fetch = previous; });
   const calls = [];
   globalThis.fetch = setupFetch({ calls });
-  const env = { DB: createD1(), BOT_TOKEN, MINI_APP_URL: "https://app.test" };
+  const env = {
+    DB: createD1(), BOT_TOKEN, MINI_APP_URL: "https://app.test",
+    AUDIUS_API_KEY: "test-api-key",
+    AUDIUS_API_BEARER_TOKEN: "test-api-bearer",
+  };
   const initData = await signedInitData({ id: 52, first_name: "B" });
   const search = await worker.fetch(post("/api/search", { initData, query: "ambient" }), env);
-  const track = (await search.json()).tracks.find(item => item.sourceKey === "ccmixter" && item.title === "Mix");
-  assert.ok(track?.sourceProof, "only selected, fully checked catalog tracks receive a source proof");
-  const { upstreamUrl, pageUrl } = track;
+  const track = (await search.json()).tracks.find(item => item.sourceKey === "audius" && item.title === "Song");
+  assert.ok(track?.sourceProof, "only validated Audius catalog entries receive a signed proof");
+  assert.equal(track.upstreamUrl, "https://api.audius.co/v1/tracks/a1/stream");
+  assert.equal(track.upstreamUrl.includes("test-api-key"), false);
 
-  const unauthenticated = await worker.fetch(post("/api/external/play", { source: "ccmixter", upstreamUrl, pageUrl, initData: "bad" }), env);
+  const unauthenticated = await worker.fetch(post("/api/external/play", {
+    source: "audius", upstreamUrl: track.upstreamUrl, pageUrl: track.pageUrl, initData: "bad",
+  }), env);
   assert.equal(unauthenticated.status, 401);
-  const invalid = await worker.fetch(post("/api/external/play", { source: "ccmixter", upstreamUrl: "https://evil.example/a.mp3", pageUrl, initData }), env);
-  assert.equal(invalid.status, 400);
-  const arbitraryAllowedHost = await worker.fetch(post("/api/external/play", { source: "ccmixter", upstreamUrl, pageUrl, initData }), env);
-  assert.equal(arbitraryAllowedHost.status, 403, "valid host alone is not proof of a licensed search result");
 
-  const issued = await worker.fetch(post("/api/external/play", { source: "ccmixter", upstreamUrl, pageUrl, sourceProof: track.sourceProof, initData }), env);
+  const unsafe = await worker.fetch(post("/api/external/play", {
+    source: "audius", upstreamUrl: "https://evil.example/v1/tracks/a1/stream", pageUrl: track.pageUrl, initData,
+  }), env);
+  assert.equal(unsafe.status, 400);
+
+  const noProof = await worker.fetch(post("/api/external/play", {
+    source: "audius", upstreamUrl: track.upstreamUrl, pageUrl: track.pageUrl, initData,
+  }), env);
+  assert.equal(noProof.status, 403, "valid host alone is not proof of a catalog result");
+
+  const issued = await worker.fetch(post("/api/external/play", {
+    source: "audius", upstreamUrl: track.upstreamUrl, pageUrl: track.pageUrl,
+    sourceProof: track.sourceProof, initData,
+  }), env);
   assert.equal(issued.status, 200);
   const { streamUrl } = await issued.json();
-  const streamed = await worker.fetch(new Request(streamUrl, { headers: { Range: "bytes=0-2", Origin: "https://app.test" } }), env);
+  assert.equal(streamUrl.includes("test-api-key"), false);
+  const streamed = await worker.fetch(new Request(streamUrl, {
+    headers: { Range: "bytes=0-2", Origin: "https://app.test" },
+  }), env);
   assert.equal(streamed.status, 206);
   assert.equal(streamed.headers.get("content-type"), "audio/mpeg");
-  const streamCall = calls.find(call => call.url.toString() === upstreamUrl && call.headers.get("Range") === "bytes=0-2");
-  assert.equal(streamCall.headers.get("Range"), "bytes=0-2");
-  assert.equal(streamCall.headers.get("Referer"), pageUrl);
+  assert.equal(streamed.headers.get("content-range"), "bytes 0-2/5000000");
+  assert.equal(streamed.headers.get("cache-control"), "no-store");
+  assert.equal(streamed.headers.get("access-control-allow-origin"), "https://app.test");
+
+  const apiStreamCall = calls.find(call => call.url.hostname === "api.audius.co" && call.url.pathname.endsWith("/stream"));
+  assert.equal(apiStreamCall.url.searchParams.get("api_key"), "test-api-key");
+  assert.equal(apiStreamCall.url.searchParams.get("preview"), "false");
+  assert.equal(apiStreamCall.headers.get("authorization"), "Bearer test-api-bearer");
+  assert.equal(apiStreamCall.headers.get("Range"), "bytes=0-2");
+  const mediaCall = calls.find(call => call.url.hostname === "creatornode.audius.co");
+  assert.ok(mediaCall);
+  assert.equal(mediaCall.headers.get("Range"), "bytes=0-2");
+  assert.equal(mediaCall.headers.has("Authorization"), false, "the bearer token is not forwarded to the CDN");
 
   const tampered = new URL(streamUrl);
-  tampered.searchParams.set("url", "https://evil.example/steal.mp3");
+  tampered.searchParams.set("url", "https://evil.example/v1/tracks/a1/stream");
   const blocked = await worker.fetch(new Request(tampered), env);
   assert.equal(blocked.status, 403);
+});
+
+test("Audius stream proxy rejects a redirect outside Audius-controlled host domains", async t => {
+  const previous = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previous; });
+  globalThis.fetch = setupFetch({ redirectTo: "https://evil.example/audio.mp3" });
+  const env = { DB: createD1(), BOT_TOKEN, AUDIUS_API_KEY: "test-api-key" };
+  const initData = await signedInitData({ id: 54, first_name: "D" });
+  const search = await worker.fetch(post("/api/search", { initData, query: "ambient" }), env);
+  const track = (await search.json()).tracks[0];
+  const issued = await worker.fetch(post("/api/external/play", {
+    source: "audius", upstreamUrl: track.upstreamUrl, pageUrl: track.pageUrl,
+    sourceProof: track.sourceProof, initData,
+  }), env);
+  const { streamUrl } = await issued.json();
+  const response = await worker.fetch(new Request(streamUrl, { headers: { Range: "bytes=0-1" } }), env);
+  assert.equal(response.status, 502);
 });

@@ -416,7 +416,7 @@ function renderTracks(list, tracks, { context, onMore, extraActions } = {}) {
         meta.append(
             el("span", "track-title", track.title),
             el("span", "track-artist", track.external
-                ? `${track.performer || t("np.unknown_artist")} · ${track.license}`
+                ? (track.copyrightNotice || `${track.performer || t("np.unknown_artist")} · ${track.license}`)
                 : (track.performer || t("np.unknown_artist")))
         );
         if (track.source || (track.external && track.quality)) {
@@ -532,6 +532,148 @@ async function editTrackTags(track) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// v9: очередь, ссылка на плейлист, итоги месяца, правки админа
+// ---------------------------------------------------------------------------
+
+function queueNext(track) {
+    if (!isPremium()) { openUpsellSheet("up.title.premium", t("up.text.premium")); return; }
+    if (!state.queue.length || !state.current) {
+        playFromList([track], 0, "queue");
+        return;
+    }
+    state.queue = state.queue.filter((item, index) => index <= state.queueIndex || item.id !== track.id);
+    state.queue.splice(state.queueIndex + 1, 0, track);
+    toast(t("q.added"));
+}
+
+const playlistLink = code => `https://t.me/${BOT_USERNAME}/${APP_SHORT}?startapp=${code}`;
+
+$("plShare").addEventListener("click", async () => {
+    if (!state.openPlaylist) return;
+    if (!isPremium()) { openUpsellSheet("up.title.premium", t("up.text.premium")); return; }
+    try {
+        const { code } = await api("/api/playlist/share", { id: state.openPlaylist.id });
+        openTelegramShare(playlistLink(code), t("pl.share.text", { name: state.openPlaylist.name }));
+    } catch (error) {
+        toast(error.message);
+    }
+});
+
+async function openSharedPlaylist(code) {
+    try {
+        const data = await api("/api/playlist/shared", { code });
+        const tracks = data.tracks || [];
+        const body = [];
+        if (!tracks.length) body.push(el("div", "sheet-text", t("shared.empty")));
+        else {
+            const play = el("button", "primary-btn", t("shared.play"));
+            play.type = "button";
+            play.addEventListener("click", () => { closeSheet(); playFromList(tracks, 0, "shared"); openNowPlaying(); });
+            body.push(play);
+            const list = el("ul", "track-list");
+            renderTracks(list, tracks, { context: "shared" });
+            body.push(list);
+        }
+        openSheet({ head: sheetHead(data.playlist.name, t("shared.title")), body });
+    } catch {
+        toast(t("shared.notfound"));
+    }
+}
+
+async function loadRecap() {
+    const card = $("recapCard");
+    const grid = $("recapGrid");
+    card.hidden = !tg?.initData;
+    grid.replaceChildren();
+    if (!tg?.initData) return;
+    if (!isPremium()) {
+        grid.append(el("div", "growth-text", t("recap.locked")));
+        return;
+    }
+    if (!state.online) return;
+    try {
+        const r = await api("/api/recap");
+        if (!r.plays) { grid.append(el("div", "growth-text", t("recap.empty"))); return; }
+        grid.append(
+            statTile(t("stats.plays"), String(r.plays)),
+            statTile(t("stats.time"), formatListening(r.seconds)),
+            statTile(t("recap.tracks"), r.topTracks.map((x, i) => `${i + 1}. ${x.title}`).join("\n") || "—"),
+            statTile(t("recap.artists"), r.topArtists.map((x, i) => `${i + 1}. ${x.name}`).join("\n") || "—")
+        );
+        for (const tile of grid.querySelectorAll(".stat-value")) tile.style.whiteSpace = "pre-line";
+    } catch { /* не критично */ }
+}
+
+async function adminEditTrack(track) {
+    try {
+        const { track: info } = await api("/api/admin/track", { trackId: track.id, action: "get" });
+        const title = el("input", "sheet-input");
+        title.type = "text"; title.maxLength = 200; title.value = info.title; title.placeholder = t("admin.track.title");
+        const performer = el("input", "sheet-input");
+        performer.type = "text"; performer.maxLength = 200; performer.value = info.performer; performer.placeholder = t("admin.track.performer");
+        const actions = el("div", "sheet-actions");
+        const save = el("button", "primary-btn", t("admin.track.save"));
+        const toggle = el("button", `ghost-btn${info.hidden ? "" : " danger"}`, t(info.hidden ? "admin.track.show" : "admin.track.hide"));
+        const cancel = el("button", "ghost-btn", t("act.cancel"));
+        for (const b of [save, toggle, cancel]) b.type = "button";
+        save.addEventListener("click", async () => {
+            try {
+                await api("/api/admin/track", { trackId: track.id, action: "update", title: title.value, performer: performer.value });
+                closeSheet(); toast(t("admin.track.saved"));
+            } catch (error) { toast(error.message); }
+        });
+        toggle.addEventListener("click", async () => {
+            try {
+                await api("/api/admin/track", { trackId: track.id, action: info.hidden ? "show" : "hide" });
+                closeSheet(); toast(t(info.hidden ? "admin.track.shown" : "admin.track.hidden"));
+                for (const key of Object.keys(discLoaded)) delete discLoaded[key];
+            } catch (error) { toast(error.message); }
+        });
+        cancel.addEventListener("click", closeSheet);
+        actions.append(save, toggle, cancel);
+        openSheet({ head: sheetHead(t("admin.track.edit")), body: [title, performer, actions] });
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+function renderAdminRequests(list) {
+    const box = $("adminRequests");
+    box.replaceChildren();
+    if (!list.length) { box.append(el("div", "growth-text", t("admin.none"))); return; }
+    for (const r of list) {
+        const row = el("div", "admin-row");
+        row.append(el("span", "admin-name", r.query), el("span", "admin-meta", t("admin.req.users", { n: r.users })));
+        box.append(row);
+    }
+}
+
+function renderAdminPayments(list) {
+    const box = $("adminPayments");
+    box.replaceChildren();
+    if (!list.length) { box.append(el("div", "growth-text", t("admin.none"))); return; }
+    for (const p of list) {
+        const row = el("div", "admin-row");
+        row.append(
+            el("span", "admin-name", `${p.name || p.username || p.userId} · ${p.kind}`),
+            el("span", "admin-meta", `⭐ ${p.amount} · ${I18N.formatDate(p.at, lang)}`)
+        );
+        box.append(row);
+    }
+}
+
+$("grantBtn").addEventListener("click", async () => {
+    try {
+        const r = await api("/api/admin/grant", { userId: $("grantId").value.trim(), days: Number($("grantDays").value) });
+        toast(t("admin.grant.done", { date: I18N.formatDate(r.until, lang) }));
+        $("grantId").value = "";
+        loadAdmin();
+    } catch (error) {
+        toast(error.message);
+    }
+});
+
 async function loadHome() {
     loadDiscover();
     renderRecent();
@@ -640,6 +782,7 @@ async function runSearch(query) {
     const clean = query.trim();
     lastQuery = clean;
     resetArchive(clean);
+    resetYouTube();
 
     if (!clean) {
         list.replaceChildren();
@@ -720,6 +863,91 @@ async function searchArchive() {
 }
 $("iaBtn").addEventListener("click", searchArchive);
 
+// ---------------------------------------------------------------------------
+// YouTube: поиск (Data API через Worker) + официальный видимый встроенный плеер.
+// Аудио не извлекается и не воспроизводится скрыто.
+// ---------------------------------------------------------------------------
+
+let ytSeq = 0;
+
+function resetYouTube() {
+    ytSeq++;
+    $("ytList").replaceChildren();
+    $("ytStatus").textContent = "";
+    $("ytBtn").disabled = false;
+    $("ytBlock").hidden = !lastQuery;
+}
+
+function renderYouTube(tracks) {
+    const list = $("ytList");
+    list.replaceChildren();
+    for (const track of tracks) {
+        const row = el("li", "track-row");
+        const main = el("button", "track-main");
+        main.type = "button";
+        const thumb = el("div", "yt-thumb");
+        const img = el("img");
+        img.src = track.thumbnail;
+        img.alt = "";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        thumb.appendChild(img);
+        const text = el("div", "track-text");
+        text.append(el("div", "track-title", track.title), el("div", "track-artist", track.performer));
+        main.append(thumb, text, el("div", "track-duration", formatTime(track.duration)));
+        main.addEventListener("click", () => openYouTube(track));
+        row.appendChild(main);
+        list.appendChild(row);
+    }
+}
+
+function openYouTube(track) {
+    if (!audio.paused) togglePlay();
+    const frame = el("div", "yt-frame");
+    const iframe = el("iframe");
+    iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(track.videoId)}?autoplay=1&playsinline=1&rel=0`;
+    iframe.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    iframe.allowFullscreen = true;
+    iframe.title = track.title;
+    frame.appendChild(iframe);
+    const actions = el("div", "yt-actions");
+    const open = el("button", "ghost-btn small", t("yt.open"));
+    open.type = "button";
+    open.addEventListener("click", () => { if (tg?.openLink) tg.openLink(track.pageUrl); else window.open(track.pageUrl, "_blank", "noopener"); });
+    const close = el("button", "ghost-btn small", t("yt.close"));
+    close.type = "button";
+    close.addEventListener("click", closeYouTube);
+    const similar = el("button", "ghost-btn small", t("yt.similar"));
+    similar.type = "button";
+    similar.addEventListener("click", () => { closeSheet(); searchYouTube({ query: track.performer, exclude: track.title }); });
+    actions.append(open, similar, close);
+    openSheet({ head: sheetHead(track.title, track.performer), body: [frame, actions] });
+}
+
+function closeYouTube() { closeSheet(); }
+
+async function searchYouTube({ query = lastQuery, exclude = "" } = {}) {
+    if (!query) return;
+    const seq = ++ytSeq;
+    const status = $("ytStatus");
+    status.textContent = t("yt.loading");
+    $("ytBtn").disabled = true;
+    try {
+        const data = await api("/api/yt/search", { query, exclude });
+        if (seq !== ytSeq) return;
+        const tracks = data.tracks || [];
+        status.textContent = tracks.length ? "" : t("yt.none");
+        renderYouTube(tracks);
+    } catch (error) {
+        if (seq !== ytSeq) return;
+        const messages = { yt_quota: t("yt.quota"), yt_disabled: t("yt.disabled"), yt_unavailable: t("yt.failed") };
+        status.textContent = messages[error.code] || t("yt.failed");
+    } finally {
+        if (seq === ytSeq) $("ytBtn").disabled = false;
+    }
+}
+$("ytBtn").addEventListener("click", () => searchYouTube());
+
 $("searchForm").addEventListener("submit", event => {
     event.preventDefault();
     clearTimeout(searchTimer);
@@ -786,7 +1014,12 @@ function closeSheet() {
     if (sheet.hidden) return;
     sheet.classList.remove("open");
     $("sheetBackdrop").hidden = true;
-    setTimeout(() => { if (!sheet.classList.contains("open")) sheet.hidden = true; }, 240);
+    setTimeout(() => {
+        if (sheet.classList.contains("open")) return;
+        sheet.hidden = true;
+        // Останавливаем встроенный плеер YouTube, если он был открыт в шторке.
+        $("sheetBody").querySelectorAll(".yt-frame").forEach(node => node.remove());
+    }, 240);
 }
 
 $("sheetBackdrop").addEventListener("click", closeSheet);
@@ -871,13 +1104,16 @@ function promptName({ title, initial = "" }) {
 
 function openTrackSheet(track, options = {}) {
     if (track.external) {
+        const openLink = url => {
+            if (!url) return;
+            if (tg?.openLink) tg.openLink(url);
+            else window.open(url, "_blank", "noopener");
+        };
         openSheet({
-            head: sheetHead(track.title, `${track.performer || t("np.unknown_artist")} · ${track.license}`),
+            head: sheetHead(track.title, track.copyrightNotice || `${track.performer || t("np.unknown_artist")} · ${track.license}`),
             body: [
-                actionRow("share", t("ia.source"), () => {
-                    if (tg?.openLink) tg.openLink(track.pageUrl);
-                    else window.open(track.pageUrl, "_blank", "noopener");
-                }),
+                actionRow("share", t("source.open"), () => openLink(track.pageUrl)),
+                ...(track.licenseUrl ? [actionRow("share", t("source.license"), () => openLink(track.licenseUrl))] : []),
                 actionRow("left", t("act.cancel"), () => {})
             ]
         });
@@ -887,6 +1123,8 @@ function openTrackSheet(track, options = {}) {
     const fav = state.favIds.has(track.id);
 
     rows.push(actionRow("heart", t(fav ? "act.fav.remove" : "act.fav.add"), () => toggleFavorite(track)));
+
+    rows.push(actionRow("next", t("q.next"), () => queueNext(track), { tag: isPremium() ? "" : "PREMIUM" }));
 
     rows.push(actionRow("folder", t("pl.pick"), () => openPlaylistPicker(track), {
         tag: isPremium() ? "" : "PREMIUM"
@@ -905,7 +1143,10 @@ function openTrackSheet(track, options = {}) {
     }
 
     rows.push(actionRow("share", t("share.btn"), () => shareTrack(track)));
-    if (state.me?.isAdmin) rows.push(actionRow("note", t("admin.tags"), () => editTrackTags(track)));
+    if (state.me?.isAdmin) {
+        rows.push(actionRow("note", t("admin.tags"), () => editTrackTags(track)));
+        rows.push(actionRow("edit", t("admin.track.edit"), () => adminEditTrack(track)));
+    }
     const cancel = actionRow("left", t("act.cancel"), () => {});
     rows.push(cancel);
 
@@ -1932,7 +2173,7 @@ $("cancelSubscriptionBtn").addEventListener("click", async () => {
 // ---------------------------------------------------------------------------
 
 const trackLink = id => `https://t.me/${BOT_USERNAME}/${APP_SHORT}?startapp=t${id}`;
-const refLink = () => `https://t.me/${BOT_USERNAME}?start=r${state.me?.userId || tg?.initDataUnsafe?.user?.id || ""}`;
+const refLink = () => `https://t.me/${BOT_USERNAME}/${APP_SHORT}?startapp=r${state.me?.userId || tg?.initDataUnsafe?.user?.id || ""}`;
 
 function openTelegramShare(url, text) {
     const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
@@ -1962,6 +2203,8 @@ function startParam() {
 }
 
 async function openStartParam() {
+    const shared = /^(p\d{1,12}_[A-Za-z0-9_-]{12})$/.exec(startParam());
+    if (shared && state.online) { openSharedPlaylist(shared[1]); return; }
     const match = /^t(\d{1,12})$/.exec(startParam().split("_")[0] || "");
     if (!match || !state.online) return;
     try {
@@ -2244,6 +2487,7 @@ function renderGrowthFromMe() {
 function loadGrowth() {
     renderGrowthFromMe();
     loadStats();
+    loadRecap();
     loadReferral();
     loadAdsStatus();
 }
@@ -2259,7 +2503,7 @@ const fmt = n => Number(n || 0).toLocaleString(lang);
 async function loadAdmin() {
     if (!state.me?.isAdmin || !state.online) return;
     try {
-        const [s, premium, ads] = await Promise.all([api("/api/admin/stats"), api("/api/admin/premium"), api("/api/admin/ads")]);
+        const [s, premium, ads, requests, payments] = await Promise.all([api("/api/admin/stats"), api("/api/admin/premium"), api("/api/admin/ads"), api("/api/admin/requests"), api("/api/admin/payments")]);
         const box = $("adminStats");
         box.replaceChildren(
             statTile(t("admin.users"), fmt(s.users.total)),
@@ -2278,6 +2522,8 @@ async function loadAdmin() {
             statTile(t("admin.inhouse"), `${fmt(s.inhouseAds.impressions)} / ${fmt(s.inhouseAds.clicks)}`)
         );
         renderAdminPremium(premium.users);
+        renderAdminRequests(requests.requests);
+        renderAdminPayments(payments.payments);
         renderAdminAds(ads.ads);
     } catch (error) {
         toast(error.message);

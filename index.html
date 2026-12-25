@@ -170,6 +170,14 @@
                 <ul class="track-list" id="iaList"></ul>
             </div>
 
+            <div class="block growth-card" id="ytBlock" hidden>
+                <h2 data-i18n="yt.title"></h2>
+                <p class="growth-text" data-i18n="yt.note"></p>
+                <button class="ghost-btn small" id="ytBtn" type="button" data-i18n="yt.btn"></button>
+                <div class="status" id="ytStatus" role="status" aria-live="polite"></div>
+                <ul class="track-list" id="ytList"></ul>
+            </div>
+
             <div class="request-box" id="requestBox" hidden>
                 <p id="requestText"></p>
                 <button class="request-btn" id="requestBtn" type="button" data-i18n="request.btn"></button>
@@ -220,6 +228,7 @@
                             <div class="pl-title" id="plTitle"></div>
                             <div class="pl-sub" id="plSub"></div>
                         </div>
+                        <button class="icon-btn" id="plShare" type="button" data-i18n-aria="pl.share"><svg class="ico"><use href="#i-share"/></svg></button>
                         <button class="icon-btn" id="plRename" type="button" data-i18n-aria="pl.rename"><svg class="ico"><use href="#i-edit"/></svg></button>
                         <button class="icon-btn danger" id="plDelete" type="button" data-i18n-aria="pl.delete"><svg class="ico"><use href="#i-trash"/></svg></button>
                     </div>
@@ -286,6 +295,22 @@
                 <h2 data-i18n="admin.premium.list"></h2>
                 <div id="adminPremium"></div>
             </div>
+            <div class="block growth-card">
+                <h2 data-i18n="admin.grant.title"></h2>
+                <div class="admin-form">
+                    <input id="grantId" type="text" inputmode="numeric" pattern="[0-9]*" data-i18n-placeholder="admin.grant.id">
+                    <input id="grantDays" type="number" min="1" max="365" value="30" data-i18n-placeholder="admin.grant.days">
+                    <button class="primary-btn small" id="grantBtn" type="button" data-i18n="admin.grant.btn"></button>
+                </div>
+            </div>
+            <div class="block growth-card">
+                <h2 data-i18n="admin.req.title"></h2>
+                <div id="adminRequests"></div>
+            </div>
+            <div class="block growth-card">
+                <h2 data-i18n="admin.pay.title"></h2>
+                <div id="adminPayments"></div>
+            </div>
         </section>
 
         <section class="view" id="view-premium" data-view="premium">
@@ -309,6 +334,11 @@
                     <span class="growth-count" id="adsCount"></span>
                     <button class="primary-btn small" id="adsBtn" type="button" data-i18n="ads.btn"></button>
                 </div>
+            </section>
+
+            <section class="block growth-card" id="recapCard">
+                <h2 data-i18n="recap.title"></h2>
+                <div class="stats-grid" id="recapGrid"></div>
             </section>
 
             <section class="block growth-card" id="statsCard">
