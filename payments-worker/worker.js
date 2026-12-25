@@ -4,6 +4,7 @@ import { cleanQuery, searchArchive } from "./archive.js";
 import { searchCcMixter } from "./ccmixter.js";
 import { searchYouTube, YouTubeError } from "./youtube.js";
 import { createDiscover, parseTags } from "./discover.js";
+import { fetchAudiusStream, isAudiusPageUrl, isAudiusStreamUrl, searchAudius } from "./audius.js";
 
 const PLANS = {
   pro: { name: "PRO", stars: 99 },
@@ -554,6 +555,7 @@ function validateExternalTarget(source, upstreamUrl, pageUrl) {
         /^\/content\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.() -]+\.mp3$/i.test(decodeURIComponent(media.pathname)) &&
         /^\/files\/[A-Za-z0-9_.-]+\/\d+\/?$/.test(page.pathname);
     }
+    if (source === "audius") return isAudiusStreamUrl(upstreamUrl) && isAudiusPageUrl(pageUrl);
     return false;
   } catch { return false; }
 }
@@ -589,10 +591,20 @@ async function handleExternalStream(request, env, url) {
   const headersIn = new Headers({ Accept: "audio/mpeg" });
   const range = request.headers.get("Range");
   if (range) headersIn.set("Range", range);
-  if (source === "ccmixter") headersIn.set("Referer", pageUrl);
   let upstream;
   try {
-    upstream = await fetch(upstreamUrl, { method: request.method, headers: headersIn, redirect: "manual", signal: AbortSignal.timeout(12_000) });
+    if (source === "audius") {
+      upstream = await fetchAudiusStream({
+        upstreamUrl,
+        method: request.method,
+        range,
+        apiKey: env.AUDIUS_API_KEY,
+        bearerToken: env.AUDIUS_API_BEARER_TOKEN,
+      });
+    } else {
+      if (source === "ccmixter") headersIn.set("Referer", pageUrl);
+      upstream = await fetch(upstreamUrl, { method: request.method, headers: headersIn, redirect: "manual", signal: AbortSignal.timeout(12_000) });
+    }
   } catch {
     return textResponse("Audio source unavailable", 502);
   }
@@ -604,7 +616,7 @@ async function handleExternalStream(request, env, url) {
   const headers = new Headers(corsHeaders(request));
   headers.set("Content-Type", mediaType.startsWith("audio/") ? mediaType : "audio/mpeg");
   headers.set("Accept-Ranges", upstream.headers.get("Accept-Ranges") || "bytes");
-  headers.set("Cache-Control", "private, max-age=300");
+  headers.set("Cache-Control", source === "audius" ? "no-store" : "private, max-age=300");
   headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
   for (const name of ["Content-Length", "Content-Range"]) {
     const value = upstream.headers.get(name);
@@ -1035,36 +1047,27 @@ async function searchAllSources(env, origin, rawQuery) {
   const query = String(rawQuery || "").trim().slice(0, 100);
   const results = await Promise.allSettled([
     searchTracks(env, rawQuery).then(rows => publicTracks(env, origin, rows)),
-    searchArchiveCached(query),
-    searchCcMixterCached(query),
+    searchAudius(query, env),
   ]);
   const local = results[0].status === "fulfilled" ? results[0].value.map(track => ({ ...track, source: "VKMuzicX" })) : [];
   const external = [];
-  const sources = { library: results[0].status === "fulfilled" ? "ok" : "error", ia: "error", ccmixter: "error" };
-  for (const [index, key] of [[1, "ia"], [2, "ccmixter"]]) {
-    const entry = results[index];
-    if (entry.status !== "fulfilled") continue;
-    sources[key] = "ok";
-    for (const track of entry.value.tracks || []) {
-      const upstreamUrl = track.upstreamUrl || track.streamUrl;
+  const audius = results[1];
+  const sources = {
+    library: results[0].status === "fulfilled" ? "ok" : "error",
+    audius: audius.status === "rejected" ? "error" : audius.value.skipped ? "skipped" : "ok",
+  };
+  if (audius.status === "fulfilled") {
+    for (const track of audius.value.tracks || []) {
+      const upstreamUrl = track.upstreamUrl;
       external.push({
-        id: `${track.sourceKey || key}:${track.key || track.id || upstreamUrl}`,
-        title: track.title,
-        performer: track.performer || "",
-        duration: Number(track.duration) || 0,
-        license: track.license,
-        licenseUrl: track.licenseUrl || null,
-        pageUrl: track.pageUrl,
+        ...track,
+        id: `${track.sourceKey}:${track.id.replace(/^audius:/, "")}`,
         upstreamUrl,
-        source: track.source || (key === "ia" ? "Internet Archive" : "ccMixter"),
-        sourceKey: track.sourceKey || key,
-        quality: track.quality || "MP3",
-        fileSize: Number(track.fileSize) || null,
         external: true,
       });
     }
   }
-  const tracks = deduplicateTracks([...local, ...external]).slice(0, SEARCH_LIMIT + 36);
+  const tracks = deduplicateTracks([...local, ...external]).slice(0, SEARCH_LIMIT + 20);
   const authorizedTracks = await Promise.all(tracks.map(async track => {
     if (!track.external) return track;
     if (!validateExternalTarget(track.sourceKey, track.upstreamUrl, track.pageUrl)) return null;

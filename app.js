@@ -416,7 +416,7 @@ function renderTracks(list, tracks, { context, onMore, extraActions } = {}) {
         meta.append(
             el("span", "track-title", track.title),
             el("span", "track-artist", track.external
-                ? `${track.performer || t("np.unknown_artist")} · ${track.license}`
+                ? (track.copyrightNotice || `${track.performer || t("np.unknown_artist")} · ${track.license}`)
                 : (track.performer || t("np.unknown_artist")))
         );
         if (track.source || (track.external && track.quality)) {
@@ -1104,13 +1104,16 @@ function promptName({ title, initial = "" }) {
 
 function openTrackSheet(track, options = {}) {
     if (track.external) {
+        const openLink = url => {
+            if (!url) return;
+            if (tg?.openLink) tg.openLink(url);
+            else window.open(url, "_blank", "noopener");
+        };
         openSheet({
-            head: sheetHead(track.title, `${track.performer || t("np.unknown_artist")} · ${track.license}`),
+            head: sheetHead(track.title, track.copyrightNotice || `${track.performer || t("np.unknown_artist")} · ${track.license}`),
             body: [
-                actionRow("share", t("ia.source"), () => {
-                    if (tg?.openLink) tg.openLink(track.pageUrl);
-                    else window.open(track.pageUrl, "_blank", "noopener");
-                }),
+                actionRow("share", t("source.open"), () => openLink(track.pageUrl)),
+                ...(track.licenseUrl ? [actionRow("share", t("source.license"), () => openLink(track.licenseUrl))] : []),
                 actionRow("left", t("act.cancel"), () => {})
             ]
         });

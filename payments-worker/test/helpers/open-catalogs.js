@@ -10,6 +10,9 @@ export function installEmptyOpenCatalogs(t) {
     if (url.hostname === "ccmixter.org" && url.pathname === "/api/query") {
       return Response.json([]);
     }
+    if (url.hostname === "api.audius.co" && url.pathname === "/v1/tracks/search") {
+      return Response.json({ data: [] });
+    }
     return previous(input, init);
   };
   t.after(() => { globalThis.fetch = previous; });
