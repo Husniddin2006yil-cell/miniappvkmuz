@@ -3,6 +3,7 @@ import { createGrowth, packPrices } from "./growth.js";
 import { cleanQuery, searchArchive } from "./archive.js";
 import { searchCcMixter } from "./ccmixter.js";
 import { searchYouTube, YouTubeError } from "./youtube.js";
+import { searchWikimedia } from "./wikimedia.js";
 import { createDiscover, parseTags } from "./discover.js";
 
 const PLANS = {
@@ -554,6 +555,13 @@ function validateExternalTarget(source, upstreamUrl, pageUrl) {
         /^\/content\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.() -]+\.mp3$/i.test(decodeURIComponent(media.pathname)) &&
         /^\/files\/[A-Za-z0-9_.-]+\/\d+\/?$/.test(page.pathname);
     }
+    if (source === "wikimedia") {
+      const mediaPath = decodeURIComponent(media.pathname);
+      const pagePath = decodeURIComponent(page.pathname);
+      return media.hostname === "upload.wikimedia.org" && page.hostname === "commons.wikimedia.org" &&
+        /^\/wikipedia\/commons\/[a-f0-9]\/[a-f0-9]{2}\/[^/]+\.(?:mp3|ogg|oga|opus|wav|flac)$/i.test(mediaPath) &&
+        pagePath.startsWith("/wiki/File:");
+    }
     return false;
   } catch { return false; }
 }
@@ -586,10 +594,11 @@ async function handleExternalStream(request, env, url) {
   const payload = `${source}\n${upstreamUrl}\n${pageUrl}`;
   if (!(await verifyToken(env, "external-stream", payload, url.searchParams.get("t")))) return textResponse("Forbidden", 403);
 
-  const headersIn = new Headers({ Accept: "audio/mpeg" });
+  const headersIn = new Headers({ Accept: source === "wikimedia" ? "audio/*" : "audio/mpeg" });
   const range = request.headers.get("Range");
   if (range) headersIn.set("Range", range);
   if (source === "ccmixter") headersIn.set("Referer", pageUrl);
+  if (source === "wikimedia") headersIn.set("Referer", pageUrl);
   let upstream;
   try {
     upstream = await fetch(upstreamUrl, { method: request.method, headers: headersIn, redirect: "manual", signal: AbortSignal.timeout(12_000) });
@@ -1010,6 +1019,20 @@ async function searchCcMixterCached(query) {
   return result;
 }
 
+async function searchWikimediaCached(query) {
+  const normalized = String(query || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 100);
+  if (!normalized) return { query: "", tracks: [] };
+  const key = new Request(`https://cache.internal/wikimedia?q=${encodeURIComponent(normalized)}`);
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const hit = cache ? await cache.match(key).catch(() => null) : null;
+  if (hit) return hit.json();
+  const result = await searchWikimedia(query);
+  if (cache && result.tracks.length) {
+    await cache.put(key, new Response(JSON.stringify(result), { headers: { "Cache-Control": "max-age=3600", "Content-Type": "application/json" } })).catch(() => {});
+  }
+  return result;
+}
+
 function normalizeDedupe(value) {
   return String(value || "").normalize("NFKD").toLowerCase().replaceAll("ё", "е").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
@@ -1035,13 +1058,12 @@ async function searchAllSources(env, origin, rawQuery) {
   const query = String(rawQuery || "").trim().slice(0, 100);
   const results = await Promise.allSettled([
     searchTracks(env, rawQuery).then(rows => publicTracks(env, origin, rows)),
-    searchArchiveCached(query),
-    searchCcMixterCached(query),
+    searchWikimediaCached(query),
   ]);
   const local = results[0].status === "fulfilled" ? results[0].value.map(track => ({ ...track, source: "VKMuzicX" })) : [];
   const external = [];
-  const sources = { library: results[0].status === "fulfilled" ? "ok" : "error", ia: "error", ccmixter: "error" };
-  for (const [index, key] of [[1, "ia"], [2, "ccmixter"]]) {
+  const sources = { library: results[0].status === "fulfilled" ? "ok" : "error", wikimedia: "error" };
+  for (const [index, key] of [[1, "wikimedia"]]) {
     const entry = results[index];
     if (entry.status !== "fulfilled") continue;
     sources[key] = "ok";
@@ -1056,7 +1078,7 @@ async function searchAllSources(env, origin, rawQuery) {
         licenseUrl: track.licenseUrl || null,
         pageUrl: track.pageUrl,
         upstreamUrl,
-        source: track.source || (key === "ia" ? "Internet Archive" : "ccMixter"),
+        source: track.source || "Wikimedia Commons",
         sourceKey: track.sourceKey || key,
         quality: track.quality || "MP3",
         fileSize: Number(track.fileSize) || null,

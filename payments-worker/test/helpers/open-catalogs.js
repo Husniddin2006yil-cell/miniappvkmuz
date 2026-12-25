@@ -10,6 +10,9 @@ export function installEmptyOpenCatalogs(t) {
     if (url.hostname === "ccmixter.org" && url.pathname === "/api/query") {
       return Response.json([]);
     }
+    if (url.hostname === "commons.wikimedia.org" && url.pathname === "/w/api.php") {
+      return Response.json({ query: { search: [], pages: [] } });
+    }
     return previous(input, init);
   };
   t.after(() => { globalThis.fetch = previous; });
