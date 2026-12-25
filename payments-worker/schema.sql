@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS tracks (
   search_text TEXT NOT NULL,
   channel_id TEXT,
   message_id INTEGER,
-  added_at INTEGER NOT NULL
+  added_at INTEGER NOT NULL,
+  hidden INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_added ON tracks (added_at DESC, id DESC);
 

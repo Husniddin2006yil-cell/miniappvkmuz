@@ -2,6 +2,7 @@ import { LANGS, LOCALES, normalizeLang, botText as tr } from "./texts.js";
 import { createGrowth, packPrices } from "./growth.js";
 import { cleanQuery, searchArchive } from "./archive.js";
 import { searchCcMixter } from "./ccmixter.js";
+import { searchYouTube, YouTubeError } from "./youtube.js";
 import { createDiscover, parseTags } from "./discover.js";
 
 const PLANS = {
@@ -111,7 +112,7 @@ async function verifyInitData(initData, botToken) {
   let user;
   try { user = JSON.parse(params.get("user") || "null"); } catch { return null; }
   if (!user || !Number.isSafeInteger(Number(user.id)) || Number(user.id) <= 0) return null;
-  return { user, userId: String(user.id), authDate };
+  return { user, userId: String(user.id), authDate, startParam: params.get("start_param") || "" };
 }
 
 async function telegramApi(env, method, body = {}) {
@@ -442,13 +443,31 @@ async function verifyToken(env, purpose, id, token) {
 
 const TRACK_COLUMNS = "id, title, performer, duration, (SELECT 1 FROM track_covers WHERE track_id = tracks.id) AS has_cover";
 
+// Убираем из названия и исполнителя ссылки и @каналы (например, "T.me/MarsMusic_N1"), которые авторы вшивают в теги аудио.
+export function cleanTrackText(value) {
+  return String(value || "")
+    .replace(/(?:https?:\/\/)?(?:www\.)?(?:t(?:elegram)?\.me|telegram\.dog)\/[^\s)\]}]*/gi, " ")
+    .replace(/https?:\/\/[^\s)\]}]+|www\.[^\s)\]}]+/gi, " ")
+    .replace(/(^|[\s(\[{|])@[\w]{3,}/g, "$1")
+    .replace(/\(\s*\)|\[\s*\]|\{\s*\}/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s.,;:|/\\•·—–-]+|[\s.,;:|/\\•·—–-]+$/g, "")
+    .trim();
+}
+
 async function publicTracks(env, origin, rows) {
   const key = await tokenKey(env.BOT_TOKEN);
   const exp = Math.floor(Date.now() / 1000) + STREAM_TOKEN_TTL;
-  return Promise.all(rows.map(async row => ({
+  const ids = rows.map(row => Number(row.id)).filter(Boolean);
+  const hidden = new Set();
+  if (ids.length && env.DB) {
+    const found = await env.DB.prepare(`SELECT id FROM tracks WHERE hidden = 1 AND id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all().catch(() => null);
+    for (const row of found?.results || []) hidden.add(Number(row.id));
+  }
+  return Promise.all(rows.filter(row => !hidden.has(Number(row.id))).map(async row => ({
     id: Number(row.id),
-    title: row.title,
-    performer: row.performer || "",
+    title: cleanTrackText(row.title) || "Untitled",
+    performer: cleanTrackText(row.performer),
     duration: Number(row.duration) || 0,
     coverUrl: row.has_cover ? `${origin}/api/cover?id=${row.id}&t=${await signToken(key, "cover", row.id, exp)}` : null,
   })));
@@ -458,12 +477,12 @@ async function searchTracks(env, rawQuery, limit = SEARCH_LIMIT) {
   const words = normalizeText(rawQuery).slice(0, 100).split(" ").filter(Boolean).slice(0, 6);
   let result;
   if (!words.length) {
-    result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks ORDER BY added_at DESC, id DESC LIMIT ?`)
+    result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE hidden = 0 ORDER BY added_at DESC, id DESC LIMIT ?`)
       .bind(limit).all();
   } else {
     const where = words.map(() => "search_text LIKE ? ESCAPE '\\'").join(" AND ");
     const patterns = words.map(word => `%${word.replace(/[\\%_]/g, match => `\\${match}`)}%`);
-    result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE ${where} ORDER BY added_at DESC, id DESC LIMIT ?`)
+    result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE hidden = 0 AND ${where} ORDER BY added_at DESC, id DESC LIMIT ?`)
       .bind(...patterns, limit).all();
   }
   return result?.results || [];
@@ -494,7 +513,7 @@ async function handleStream(request, env, url) {
   if (!env.BOT_TOKEN || !env.DB) return textResponse("Service is not configured", 503);
   const id = parseId(url.searchParams.get("id"));
   if (!id || !(await verifyToken(env, "stream", id, url.searchParams.get("t")))) return textResponse("Forbidden", 403);
-  const track = await env.DB.prepare("SELECT file_id, mime_type FROM tracks WHERE id = ?").bind(id).first();
+  const track = await env.DB.prepare("SELECT file_id, mime_type FROM tracks WHERE id = ? AND hidden = 0").bind(id).first();
   if (!track) return textResponse("Track not found", 404);
 
   let upstream;
@@ -611,9 +630,9 @@ async function handleCover(request, env, url) {
 function trackFromMessage(message) {
   const audio = message?.audio;
   if (!audio?.file_id || !audio?.file_unique_id) return null;
-  const performer = String(audio.performer || "").trim().slice(0, 200);
-  const fromFileName = String(audio.file_name || "").replace(/\.[^.]+$/, "").replaceAll("_", " ").trim();
-  const title = String(audio.title || fromFileName || "Untitled").trim().slice(0, 200);
+  const performer = cleanTrackText(audio.performer).slice(0, 200);
+  const fromFileName = cleanTrackText(String(audio.file_name || "").replace(/\.[^.]+$/, "").replaceAll("_", " "));
+  const title = cleanTrackText(audio.title || fromFileName || "Untitled").slice(0, 200) || "Untitled";
   return {
     fileId: audio.file_id,
     fileUniqueId: audio.file_unique_id,
@@ -622,7 +641,7 @@ function trackFromMessage(message) {
     duration: Number(audio.duration) || 0,
     fileSize: Number(audio.file_size) || null,
     mimeType: audio.mime_type || null,
-    searchText: normalizeText(`${performer} ${title} ${audio.file_name || ""}`),
+    searchText: normalizeText(`${performer} ${title} ${fromFileName}`),
     channelId: message.chat?.id === undefined ? null : String(message.chat.id),
     messageId: Number(message.message_id) || null,
     thumbFileId: audio.thumbnail?.file_id || audio.thumb?.file_id || null,
@@ -963,6 +982,20 @@ async function searchArchiveCached(query) {
   return result;
 }
 
+async function searchYouTubeCached(env, query, exclude = "") {
+  const cleanExclude = String(exclude || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const key = new Request(`https://cache.internal/yt?q=${encodeURIComponent(String(query || "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 100))}&x=${encodeURIComponent(cleanExclude.toLowerCase())}`);
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const hit = cache ? await cache.match(key).catch(() => null) : null;
+  if (hit) return hit.json();
+  const result = await searchYouTube(query, env.YOUTUBE_API_KEY, fetch, { exclude: cleanExclude });
+  // Кэш 6 часов: поиск стоит 100 единиц квоты из 10 000 в сутки.
+  if (cache && result.tracks.length) {
+    await cache.put(key, new Response(JSON.stringify(result), { headers: { "Cache-Control": "max-age=21600", "Content-Type": "application/json" } })).catch(() => {});
+  }
+  return result;
+}
+
 async function searchCcMixterCached(query) {
   const normalized = cleanQuery(query).toLowerCase();
   if (!normalized) return { query: "", tracks: [] };
@@ -1086,7 +1119,7 @@ async function buildMe(env, auth, lang) {
 
 async function requireTrack(env, trackId, lang) {
   const id = parseId(trackId);
-  const track = id ? await env.DB.prepare("SELECT id FROM tracks WHERE id = ?").bind(id).first() : null;
+  const track = id ? await env.DB.prepare("SELECT id FROM tracks WHERE id = ? AND hidden = 0").bind(id).first() : null;
   if (!track) throw new UserError(tr(lang, "api.track_not_found"), 404, "not_found");
   return id;
 }
@@ -1214,6 +1247,114 @@ async function handlePlaylists(env, origin, auth, body, lang) {
   throw new UserError(tr(lang, "api.generic"), 400, "bad_action");
 }
 
+// ---------- Админ: управление треками, Premium в подарок, запросы, платежи ----------
+const adminTrackName = row => ({ id: Number(row.id), title: row.title, performer: row.performer || "", hidden: Number(row.hidden) === 1 });
+
+async function handleAdminTrack(env, body, lang) {
+  const id = parseId(body.trackId);
+  const row = id ? await env.DB.prepare("SELECT id, title, performer, hidden FROM tracks WHERE id = ?").bind(id).first() : null;
+  if (!row) throw new UserError(tr(lang, "api.track_not_found"), 404, "not_found");
+  const action = String(body.action || "get");
+  if (action === "get") return { track: adminTrackName(row) };
+  if (action === "hide" || action === "show") {
+    await env.DB.prepare("UPDATE tracks SET hidden = ? WHERE id = ?").bind(action === "hide" ? 1 : 0, id).run();
+    return { track: { ...adminTrackName(row), hidden: action === "hide" } };
+  }
+  if (action === "update") {
+    const title = cleanTrackText(body.title).slice(0, 200);
+    const performer = cleanTrackText(body.performer).slice(0, 200);
+    if (!title) throw new UserError(tr(lang, "api.generic"), 400, "bad_title");
+    await env.DB.prepare("UPDATE tracks SET title = ?, performer = ?, search_text = ? WHERE id = ?")
+      .bind(title, performer, normalizeText(`${performer} ${title}`), id).run();
+    return { track: { ...adminTrackName(row), title, performer } };
+  }
+  throw new UserError(tr(lang, "api.generic"), 400, "bad_action");
+}
+
+async function handleAdminGrant(env, body, lang) {
+  const userId = String(body.userId || "").trim();
+  const days = Math.floor(Number(body.days));
+  if (!/^\d{1,15}$/.test(userId) || !(days >= 1 && days <= 365)) throw new UserError(tr(lang, "api.generic"), 400, "bad_grant");
+  const known = await env.DB.prepare("SELECT 1 AS ok FROM app_users WHERE tg_user_id = ?").bind(userId).first();
+  if (!known) throw new UserError(tr(lang, "api.generic"), 404, "unknown_user");
+  // Таблица premium_grants принимает источники ads/referral/pack: подарки админа пишем как pack с префиксом admin:.
+  const granted = await G.grantPremiumDays(env, userId, days, "pack", `admin:${Date.now()}:${crypto.randomUUID()}`);
+  const until = await G.bonusUntil(env, userId);
+  if (!granted) throw new UserError(tr(lang, "api.generic"), 500, "grant_failed");
+  return { ok: true, until };
+}
+
+async function handleAdminRequests(env) {
+  const rows = await env.DB.prepare(
+    "SELECT norm_query AS q, MIN(query) AS query, COUNT(*) AS n, COUNT(DISTINCT tg_user_id) AS users FROM music_requests WHERE status = 'open' GROUP BY norm_query ORDER BY users DESC, n DESC, MAX(id) DESC LIMIT 50"
+  ).all();
+  return { requests: (rows.results || []).map(r => ({ query: r.query, users: Number(r.users), count: Number(r.n) })) };
+}
+
+async function handleAdminPayments(env) {
+  const rows = await env.DB.prepare(
+    `SELECT * FROM (
+       SELECT p.paid_at AS at, p.tg_user_id AS uid, p.plan AS kind, p.amount AS amount, COALESCE(a.first_name, '') AS name, COALESCE(a.username, '') AS username FROM payments p LEFT JOIN app_users a ON a.tg_user_id = p.tg_user_id
+       UNION ALL
+       SELECT k.paid_at, k.tg_user_id, k.days || 'd', k.amount, COALESCE(a.first_name, ''), COALESCE(a.username, '') FROM pack_payments k LEFT JOIN app_users a ON a.tg_user_id = k.tg_user_id
+     ) ORDER BY at DESC LIMIT 50`
+  ).all();
+  return { payments: (rows.results || []).map(r => ({ at: Number(r.at), userId: r.uid, name: r.name, username: r.username, kind: String(r.kind), amount: Number(r.amount) })) };
+}
+
+// ---------- Premium: итоги месяца и ссылка на плейлист ----------
+async function handleRecap(env, origin, auth, lang) {
+  const { plan } = await currentPlan(env, auth.userId);
+  requirePremium(limitsFor(env, plan), lang);
+  const since = Math.floor(Date.now() / 1000) - 30 * 86_400;
+  const [total, tracks, artists] = await Promise.all([
+    env.DB.prepare("SELECT COUNT(*) AS plays, COALESCE(SUM(seconds), 0) AS seconds FROM listen_events WHERE tg_user_id = ? AND played_at > ?").bind(auth.userId, since).first(),
+    env.DB.prepare("SELECT track_id AS id, COUNT(*) AS n, MAX(id) AS last FROM listen_events WHERE tg_user_id = ? AND played_at > ? GROUP BY track_id ORDER BY n DESC, last DESC LIMIT 20").bind(auth.userId, since).all(),
+    env.DB.prepare("SELECT t.performer AS name, COUNT(*) AS n FROM listen_events e JOIN tracks t ON t.id = e.track_id WHERE e.tg_user_id = ? AND e.played_at > ? AND t.performer <> '' AND t.hidden = 0 GROUP BY t.performer ORDER BY n DESC, t.performer LIMIT 5").bind(auth.userId, since).all(),
+  ]);
+  const counts = new Map((tracks.results || []).map(r => [Number(r.id), Number(r.n)]));
+  const ids = [...counts.keys()];
+  const found = ids.length
+    ? (await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE hidden = 0 AND id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all()).results || []
+    : [];
+  const byId = new Map(found.map(r => [Number(r.id), r]));
+  const ordered = ids.map(id => byId.get(id)).filter(Boolean).slice(0, 5);
+  const pub = await publicTracks(env, origin, ordered);
+  return {
+    plays: Number(total?.plays || 0),
+    seconds: Number(total?.seconds || 0),
+    topTracks: pub.map(track => ({ ...track, plays: counts.get(track.id) || 0 })),
+    topArtists: (artists.results || []).map(r => ({ name: cleanTrackText(r.name), plays: Number(r.n) })).filter(a => a.name),
+  };
+}
+
+async function playlistShareSig(env, id) {
+  const bytes = await signHmac(await tokenKey(env.BOT_TOKEN), `playlist-share.${id}`);
+  return toBase64Url(bytes).slice(0, 12);
+}
+
+async function handlePlaylistShare(env, origin, auth, body, lang) {
+  const { plan } = await currentPlan(env, auth.userId);
+  requirePremium(limitsFor(env, plan), lang);
+  const playlist = await ownedPlaylist(env, auth.userId, body.id, lang);
+  return { code: `p${Number(playlist.id)}_${await playlistShareSig(env, Number(playlist.id))}` };
+}
+
+async function handlePlaylistShared(env, origin, body, lang) {
+  const match = /^p(\d{1,12})_([A-Za-z0-9_-]{12})$/.exec(String(body.code || ""));
+  const notFound = () => new UserError(tr(lang, "api.generic"), 404, "not_found");
+  if (!match) throw notFound();
+  const id = Number(match[1]);
+  const expected = await playlistShareSig(env, id);
+  if (expected !== match[2]) throw notFound();
+  const playlist = await env.DB.prepare("SELECT id, name FROM playlists WHERE id = ?").bind(id).first();
+  if (!playlist) throw notFound();
+  const rows = await env.DB.prepare(
+    "SELECT t.id, t.title, t.performer, t.duration, (SELECT 1 FROM track_covers c WHERE c.track_id = t.id) AS has_cover FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id WHERE pt.playlist_id = ? ORDER BY pt.added_at DESC, t.id DESC LIMIT 500"
+  ).bind(id).all();
+  return { playlist: { name: playlist.name }, tracks: await publicTracks(env, origin, rows?.results || []) };
+}
+
 async function handleTracksByIds(env, origin, body) {
   const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(parseId).filter(Boolean))].slice(0, MAX_IDS_PER_REQUEST);
   if (!ids.length) return { tracks: [] };
@@ -1242,7 +1383,12 @@ async function handleMiniAppApi(request, env, url) {
   const reply = data => jsonResponse(request, data);
 
   switch (url.pathname) {
-    case "/api/me": return reply(await buildMe(env, auth, lang));
+    case "/api/me": {
+      // start_param comes from Telegram's signed initData; attach before buildMe marks this user known.
+      const refMatch = /^r(\d{1,15})$/i.exec(auth.startParam);
+      if (refMatch) await G.attachReferral(env, auth.userId, refMatch[1]).catch(error => console.error("Mini App referral attribution failed", error?.message || "unknown"));
+      return reply(await buildMe(env, auth, lang));
+    }
     case "/api/settings": {
       const chosen = LANGS.includes(body.lang) ? body.lang : null;
       if (!chosen) throw new UserError(tr(lang, "api.generic"), 400, "bad_lang");
@@ -1262,6 +1408,15 @@ async function handleMiniAppApi(request, env, url) {
       } catch (error) {
         console.error("Internet Archive search failed", error?.message || "unknown");
         return jsonResponse(request, { error: tr(lang, "api.ia_failed"), code: "ia_failed" }, 502);
+      }
+    }
+    case "/api/yt/search": {
+      try {
+        return reply(await searchYouTubeCached(env, body.query, body.exclude));
+      } catch (error) {
+        if (error instanceof YouTubeError) return jsonResponse(request, { error: error.code, code: error.code }, error.status);
+        console.error("YouTube search failed", error?.message || "unknown");
+        return jsonResponse(request, { error: "yt_unavailable", code: "yt_unavailable" }, 502);
       }
     }
     case "/api/search": return reply(await searchAllSources(env, origin, body.query));
@@ -1291,6 +1446,13 @@ async function handleMiniAppApi(request, env, url) {
       }
     }
     case "/api/listen": return reply(await G.addListenSeconds(env, auth.userId, body));
+    case "/api/admin/track": G.requireAdmin(env, auth.userId, lang); return reply(await handleAdminTrack(env, body, lang));
+    case "/api/admin/grant": G.requireAdmin(env, auth.userId, lang); return reply(await handleAdminGrant(env, body, lang));
+    case "/api/admin/requests": G.requireAdmin(env, auth.userId, lang); return reply(await handleAdminRequests(env));
+    case "/api/admin/payments": G.requireAdmin(env, auth.userId, lang); return reply(await handleAdminPayments(env));
+    case "/api/recap": return reply(await handleRecap(env, origin, auth, lang));
+    case "/api/playlist/share": return reply(await handlePlaylistShare(env, origin, auth, body, lang));
+    case "/api/playlist/shared": return reply(await handlePlaylistShared(env, origin, body, lang));
     case "/api/stats": return reply(await G.userStats(env, origin, auth.userId));
     case "/api/referral": return reply(await G.referralInfo(env, auth.userId));
     case "/api/ads/status": return reply(await G.adsStatus(env, auth.userId));
@@ -1309,11 +1471,11 @@ async function handleMiniAppApi(request, env, url) {
 }
 
 const MINI_APP_ROUTES = new Set([
-  "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/discover", "/api/admin/tags", "/api/external/play", "/api/tracks", "/api/play", "/api/download",
+  "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/yt/search", "/api/discover", "/api/admin/tags", "/api/external/play", "/api/tracks", "/api/play", "/api/download",
   "/api/favorites", "/api/playlists", "/api/request", "/api/status", "/api/create-invoice", "/api/cancel",
   "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral",
   "/api/ads/status", "/api/ads/start", "/api/ads/complete", "/api/ads/feed", "/api/ads/event",
-  "/api/admin/stats", "/api/admin/premium", "/api/admin/ads",
+  "/api/admin/stats", "/api/admin/premium", "/api/admin/ads", "/api/admin/track", "/api/admin/grant", "/api/admin/requests", "/api/admin/payments", "/api/recap", "/api/playlist/share", "/api/playlist/shared",
 ]);
 
 async function deriveWebhookSecret(botToken) {

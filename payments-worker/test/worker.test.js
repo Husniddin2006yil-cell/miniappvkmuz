@@ -17,10 +17,11 @@ function hex(bytes) {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function signedInitData(userId = 12345) {
+async function signedInitData(userId = 12345, startParam = "") {
   const params = new URLSearchParams();
   params.set("auth_date", String(Math.floor(Date.now() / 1000)));
   params.set("user", JSON.stringify({ id: userId, first_name: "Тест" }));
+  if (startParam) params.set("start_param", startParam);
   const checkString = Array.from(params.entries())
     .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`)
@@ -92,11 +93,37 @@ test("basic health reports configured services without exposing credentials", as
   assert.equal(JSON.stringify(body).includes(BOT_TOKEN), false);
 });
 
-test("invalid Mini App initData is rejected before database access", async () => {
+test("Mini App auth rejects invalid initData and safely attaches signed startapp referrals", async () => {
   const db = makeDb({ first: async () => { throw new Error("DB must not be queried"); } });
   const response = await worker.fetch(jsonRequest("/api/status", { initData: "invalid" }), { DB: db, BOT_TOKEN });
   assert.equal(response.status, 401);
   assert.equal(db.calls.length, 0);
+
+  const referralDb = makeDb({
+    first: async (sql, values) => {
+      if (sql.includes("SELECT 1 AS ok WHERE EXISTS") && values[0] === "12345") return null;
+      if (sql.includes("SELECT 1 AS ok WHERE EXISTS") && values[0] === "987654") return { ok: 1 };
+      if (sql.includes("SELECT COUNT(*) AS total FROM referrals")) return { total: 0 };
+      if (sql.includes("SELECT COUNT(*)") && sql.includes("payments")) return { n: 0 };
+      return null;
+    },
+    run: async (sql, values) => {
+      if (sql.startsWith("INSERT OR IGNORE INTO referrals")) {
+        assert.deepEqual(values.slice(0, 2), ["12345", "987654"]);
+        return { meta: { changes: 1 } };
+      }
+      return { meta: { changes: 1 } };
+    },
+  });
+  const referralResponse = await worker.fetch(jsonRequest("/api/me", {
+    initData: await signedInitData(12345, "r987654"),
+  }), { DB: referralDb, BOT_TOKEN });
+  assert.equal(referralResponse.status, 200);
+  const referralInsert = referralDb.calls.find(call => call.sql?.startsWith("INSERT OR IGNORE INTO referrals"));
+  const userTouch = referralDb.calls.find(call => call.sql?.startsWith("INSERT INTO app_users"));
+  assert.ok(referralInsert, "the signed startapp referrer must be attached");
+  assert.ok(userTouch, "the normal Mini App user initialization still runs");
+  assert.ok(referralDb.calls.indexOf(referralInsert) < referralDb.calls.indexOf(userTouch), "attach referral before marking invitee known");
 });
 
 test("valid signed initData creates a recurring XTR invoice at the fixed plan price", async t => {
@@ -204,7 +231,7 @@ test("search requires valid Mini App initData and never touches the database wit
 
 test("search matches every word, escapes wildcards, and never leaks stream links", async () => {
   const db = makeDb({
-    all: async () => ({ results: [{ id: 7, title: "Дорога", performer: "Ёлка", duration: 201 }] }),
+    all: async sql => (sql.includes("hidden = 1") ? { results: [] } : { results: [{ id: 7, title: "Дорога", performer: "Ёлка", duration: 201 }] }),
   });
   const response = await worker.fetch(jsonRequest("/api/search", {
     initData: await signedInitData(),
