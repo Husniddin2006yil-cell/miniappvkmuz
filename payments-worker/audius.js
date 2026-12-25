@@ -1,6 +1,7 @@
 const API_ORIGIN = "https://api.audius.co";
 const API_BASE = `${API_ORIGIN}/v1`;
 const OML_URL = "https://audius.org/open-music-license.pdf";
+const AUDIO_MEDIA_HOST = "validator.eeba4a6ca56a0d87af802270217c2a51.r2.cloudflarestorage.com";
 const MAX_RESULTS = 20;
 const MIN_DURATION_SECONDS = 45;
 const TIMEOUT_MS = 8_000;
@@ -37,6 +38,15 @@ export function isAudiusPageUrl(value) {
   }
 }
 
+function normalizeAudiusPageUrl(value) {
+  const raw = String(value || "").trim();
+  const candidate = raw.startsWith("/") && !raw.startsWith("//")
+    ? `https://audius.co${raw}`
+    : raw;
+  if (!isAudiusPageUrl(candidate)) return "";
+  try { return new URL(candidate).toString(); } catch { return ""; }
+}
+
 export function isAudiusStreamUrl(value) {
   try {
     const url = new URL(value);
@@ -53,7 +63,8 @@ export function isSafeAudiusRedirect(value) {
     const url = new URL(value);
     const host = url.hostname.toLowerCase();
     const trustedHost = host === "audius.co" || host.endsWith(".audius.co") ||
-      host === "cultur3.network" || host.endsWith(".cultur3.network");
+      host === "cultur3.network" || host.endsWith(".cultur3.network") ||
+      host === AUDIO_MEDIA_HOST;
     return url.protocol === "https:" && trustedHost && !url.username && !url.password &&
       (!url.port || url.port === "443") && !url.hash;
   } catch {
@@ -67,12 +78,12 @@ function toAudiusTrack(row) {
   const title = String(row.title || "").trim().slice(0, 200);
   const performer = String(row.user?.name || row.user?.handle || "").trim().slice(0, 200);
   const duration = Math.round(Number(row.duration) || 0);
-  const pageUrl = String(row.permalink || "");
+  const pageUrl = normalizeAudiusPageUrl(row.permalink);
   const licenseMeta = String(row.license || "").toLowerCase();
   if (!AUDIO_ID.test(id) || !title || !performer || duration < MIN_DURATION_SECONDS ||
       row.is_streamable === false || row.is_stream_gated === true || row.is_download_gated === true ||
       row.is_unlisted === true || row.is_delete === true || row.is_available === false ||
-      /non[-_\s]?commercial|cc[-_\s]?by[-_\s]?nc/.test(licenseMeta) || !isAudiusPageUrl(pageUrl)) return null;
+      /non[-_\s]?commercial|cc[-_\s]?by[-_\s]?nc/.test(licenseMeta) || !pageUrl) return null;
 
   const streamPath = `/v1/tracks/${encodeURIComponent(id)}/stream`;
   return {
