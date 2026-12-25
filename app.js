@@ -2173,7 +2173,7 @@ $("cancelSubscriptionBtn").addEventListener("click", async () => {
 // ---------------------------------------------------------------------------
 
 const trackLink = id => `https://t.me/${BOT_USERNAME}/${APP_SHORT}?startapp=t${id}`;
-const refLink = () => `https://t.me/${BOT_USERNAME}/${APP_SHORT}?startapp=r${state.me?.userId || tg?.initDataUnsafe?.user?.id || ""}`;
+const refLink = () => `https://t.me/${BOT_USERNAME}?startapp=r${state.me?.userId || tg?.initDataUnsafe?.user?.id || ""}`;
 
 function openTelegramShare(url, text) {
     const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;

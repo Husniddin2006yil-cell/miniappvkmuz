@@ -305,7 +305,7 @@ await scenario("профиль: статистика, реферальная с�
     await page.waitForFunction(() => !document.getElementById("audioPlayer").paused, null, { timeout: 8000 });
     await go(page, "premium");
     await page.waitForFunction(() => document.getElementById("refStats").textContent.length > 0);
-    assert.equal(await page.inputValue("#refLink"), "https://t.me/VkMuzicXbot?start=r777");
+    assert.equal(await page.inputValue("#refLink"), "https://t.me/VkMuzicXbot?startapp=r777");
     await page.waitForFunction(() => document.querySelector("#statsGrid .stat-tile"));
     assert.match(await page.textContent("#pack7"), /15/);
     assert.match(await page.textContent("#pack90"), /749/);
