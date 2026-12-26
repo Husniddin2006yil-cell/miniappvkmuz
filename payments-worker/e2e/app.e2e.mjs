@@ -566,6 +566,41 @@ await scenario("Bir oila: живой фон меняет цвет сам и не
   } finally { await h.close(); }
 });
 
+await scenario("каталог: дизайн сохраняет кнопку «Показать ещё» и загружает следующую страницу", async () => {
+  const h = await startHarness({ tracks: 35 });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  let allTracks;
+  try {
+    await context.route(`${h.origin}/api/search`, async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const offset = Number(route.request().postDataJSON()?.offset || 0);
+      if (!allTracks) {
+        const seed = data.tracks || [];
+        allTracks = Array.from({ length: 35 }, (_, i) => ({
+          ...seed[i % seed.length],
+          id: `pagination-${i + 1}`,
+          title: `Pagination track ${i + 1}`,
+        }));
+      }
+      const tracks = allTracks.slice(offset, offset + 30);
+      await route.fulfill({
+        response,
+        json: { ...data, tracks, hasMore: offset + tracks.length < allTracks.length, nextOffset: offset + tracks.length },
+      });
+    });
+    const { page } = await openApp(browser, h, { context });
+    await page.waitForFunction(() => document.querySelectorAll("#homeList .track-row").length === 30);
+    assert.equal(await page.isVisible("#homeMore"), true);
+    await page.click("#homeMore");
+    await page.waitForFunction(() => document.querySelectorAll("#homeList .track-row").length === 35);
+    assert.equal(await page.isVisible("#homeMore"), false);
+  } finally {
+    await context.close();
+    await h.close();
+  }
+});
+
 await browser.close();
 const failed = results.filter(r => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} сценариев прошли`);

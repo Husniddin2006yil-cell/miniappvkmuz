@@ -148,6 +148,7 @@ VKMUSICX — ПЕРЕВОДЫ (ru / en / uz)
             "home.recent": "Недавно слушали",
             "home.new": "Новые треки",
             "home.empty": "В библиотеке пока нет треков.",
+            "home.more": "Показать ещё",
 
             "search.placeholder": "Что хочешь послушать?",
             "search.button": "Найти",
@@ -517,6 +518,7 @@ VKMUSICX — ПЕРЕВОДЫ (ru / en / uz)
             "home.recent": "Recently played",
             "home.new": "New tracks",
             "home.empty": "The library has no tracks yet.",
+            "home.more": "Show more",
 
             "search.placeholder": "What do you want to listen to?",
             "search.button": "Search",
@@ -886,6 +888,7 @@ VKMUSICX — ПЕРЕВОДЫ (ru / en / uz)
             "home.recent": "Yaqinda tinglanganlar",
             "home.new": "Yangi treklar",
             "home.empty": "Kutubxonada hozircha treklar yo'q.",
+            "home.more": "Keyingilarini ko‘rsat",
 
             "search.placeholder": "Nimani tinglamoqchisiz?",
             "search.button": "Qidirish",

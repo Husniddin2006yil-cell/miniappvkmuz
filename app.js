@@ -226,6 +226,9 @@ const state = {
     playlists: null,
     openPlaylist: null,
     homeTracks: [],
+    homeOffset: 0,
+    homeHasMore: false,
+    homeLoading: false,
     searchTracks: [],
     view: "home",
     segment: "favorites",
@@ -803,12 +806,13 @@ async function loadMoods() {
     } catch { /* остаются «Топ» и «Новинки» */ }
 }
 
-async function loadHome() {
+async function loadHome({ append = false } = {}) {
     loadMoods();
     loadDiscover();
     renderRecent();
     renderResume();
     const status = $("homeStatus");
+    const moreButton = $("homeMore");
     if (!tg?.initData) {
         status.textContent = t("search.tg");
         return;
@@ -817,18 +821,33 @@ async function loadHome() {
         status.textContent = t("net.offline");
         return;
     }
-    if (state.homeTracks.length && Date.now() - homeLoadedAt < 30_000) return;
+    if (state.homeLoading || (append && !state.homeHasMore)) return;
+    if (!append && state.homeTracks.length && Date.now() - homeLoadedAt < 30_000) {
+        moreButton.hidden = !state.homeHasMore;
+        return;
+    }
+    state.homeLoading = true;
+    moreButton.disabled = append;
     status.textContent = t("search.loading");
     try {
-        const data = await api("/api/search", { query: "" });
-        state.homeTracks = data.tracks || [];
-        homeLoadedAt = Date.now();
+        const data = await api("/api/search", { query: "", offset: append ? state.homeOffset : 0 });
+        const page = data.tracks || [];
+        state.homeTracks = append ? [...state.homeTracks, ...page] : page;
+        state.homeOffset = Number(data.nextOffset) || state.homeTracks.length;
+        state.homeHasMore = Boolean(data.hasMore);
+        if (!append) homeLoadedAt = Date.now();
         status.textContent = state.homeTracks.length ? "" : t("home.empty");
         renderTracks($("homeList"), state.homeTracks, { context: "home" });
+        moreButton.hidden = !state.homeHasMore;
     } catch (error) {
         status.textContent = error.message;
+    } finally {
+        state.homeLoading = false;
+        moreButton.disabled = false;
     }
 }
+
+$("homeMore").addEventListener("click", () => loadHome({ append: true }));
 
 function getRecent() {
     const list = store.get("vkmx.recent", []);

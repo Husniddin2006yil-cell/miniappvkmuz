@@ -858,6 +858,19 @@ body.has-mini .app {
     font-weight: 700;
 }
 
+.home-more {
+    width: auto;
+    min-width: 180px;
+    margin: 18px auto 0;
+    color: var(--text);
+    background: var(--card);
+}
+
+.home-more:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
 .ghost-btn.danger {
     border-color: rgba(255, 125, 125, 0.4);
     color: var(--danger);
