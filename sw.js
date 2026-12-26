@@ -6,7 +6,7 @@ VKMUSICX — SERVICE WORKER
 кэш используется, только если сети нет. Музыка и API сюда не попадают (другой домен).
 Загруженные треки лежат в отдельном кэше vkmx-offline-v1, его этот файл не трогает.
 */
-const SHELL_CACHE = "vkmx-shell-v7";
+const SHELL_CACHE = "vkmx-shell-v10";
 const SHELL_FILES = ["./", "index.html", "style.css", "i18n.js", "offline.js", "app.js"];
 
 self.addEventListener("install", event => {

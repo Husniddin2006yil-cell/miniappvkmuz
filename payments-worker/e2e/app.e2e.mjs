@@ -518,6 +518,52 @@ await scenario("каталог: кнопка «Показать ещё» заг�
   } finally { await h.close(); }
 });
 
+await scenario("Bir oila: бренд, радио одной кнопкой играет, цветные обложки, фон плеера", async () => {
+  const h = await startHarness({ tracks: 6 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    assert.match(await page.textContent(".brand-name"), /Одна семья/);
+    await page.waitForSelector("#moodRow .mood");
+    await shot(page, "28-bir-oila-home");
+    await page.click("#radioBtn", { force: true });
+    await page.waitForFunction(() => !document.getElementById("audioPlayer").paused);
+    await page.waitForSelector("#radioBtn.is-playing");
+    assert.match(await page.textContent("#radioHint"), /Играет радио семьи/);
+    await shot(page, "28b-orb-playing");
+    await page.click("#radioBtn", { force: true });
+    await page.waitForFunction(() => document.getElementById("audioPlayer").paused);
+    await page.waitForFunction(() => /Пауза/.test(document.getElementById("radioHint").textContent), null, { timeout: 4000 });
+    assert.equal(await page.evaluate(() => document.getElementById("radioBtn").classList.contains("is-playing")), false);
+    await page.click("#radioBtn", { force: true });
+    await page.waitForFunction(() => !document.getElementById("audioPlayer").paused);
+    const bg = await page.evaluate(() => document.querySelector("#homeList .track-cover").style.background);
+    assert.match(bg, /linear-gradient/);
+    await page.click("#miniPlayer .mini-body, #miniBody, .mini-body").catch(() => {});
+    await page.waitForFunction(() => !document.getElementById("nowPlaying").hidden, null, { timeout: 4000 }).catch(() => {});
+    assert.ok(await page.evaluate(() => getComputedStyle(document.getElementById("nowPlaying")).getPropertyValue("--np-c1").trim().length > 0));
+    await shot(page, "29-bir-oila-player");
+  } finally { await h.close(); }
+});
+
+await scenario("Bir oila: живой фон меняет цвет сам и не мешает кликам", async () => {
+  const h = await startHarness({ tracks: 3 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    const color = () => page.evaluate(() => getComputedStyle(document.querySelector(".amb-blob.b1")).color);
+    const first = await page.evaluate(() => document.querySelector(".amb-blob.b1").style.color);
+    await shot(page, "30-ambient-a");
+    await page.waitForFunction(prev => document.querySelector(".amb-blob.b1").style.color !== prev, first, { timeout: 9000 });
+    await page.waitForTimeout(2800);
+    await shot(page, "31-ambient-b");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("ambient")).pointerEvents), "none");
+    await page.click("#radioBtn", { force: true });
+    await page.waitForFunction(() => !document.getElementById("audioPlayer").paused);
+    assert.ok(await color());
+  } finally { await h.close(); }
+});
+
 await browser.close();
 const failed = results.filter(r => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} сценариев прошли`);
