@@ -409,10 +409,10 @@ function isAdmin(env, userId) {
 }
 
 function isConfiguredChannel(env, chat) {
-  const configured = String(env.CHANNEL_ID || "").trim();
-  if (!configured) return true;
-  if (configured === String(chat?.id)) return true;
-  return Boolean(chat?.username) && configured.toLowerCase() === `@${chat.username}`.toLowerCase();
+  const configured = String(env.CHANNEL_IDS || env.CHANNEL_ID || "").split(",").map(value => value.trim()).filter(Boolean);
+  if (!configured.length) return true;
+  return configured.some(channel => channel === String(chat?.id)
+    || (Boolean(chat?.username) && channel.toLowerCase() === `@${chat.username}`.toLowerCase()));
 }
 
 function displayTrackName(track) {
@@ -474,17 +474,17 @@ async function publicTracks(env, origin, rows) {
   })));
 }
 
-async function searchTracks(env, rawQuery, limit = SEARCH_LIMIT) {
+async function searchTracks(env, rawQuery, limit = SEARCH_LIMIT, offset = 0) {
   const words = normalizeText(rawQuery).slice(0, 100).split(" ").filter(Boolean).slice(0, 6);
   let result;
   if (!words.length) {
-    result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE hidden = 0 ORDER BY added_at DESC, id DESC LIMIT ?`)
-      .bind(limit).all();
+    result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE hidden = 0 ORDER BY added_at DESC, id DESC LIMIT ? OFFSET ?`)
+      .bind(limit, offset).all();
   } else {
     const where = words.map(() => "search_text LIKE ? ESCAPE '\\'").join(" AND ");
     const patterns = words.map(word => `%${word.replace(/[\\%_]/g, match => `\\${match}`)}%`);
-    result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE hidden = 0 AND ${where} ORDER BY added_at DESC, id DESC LIMIT ?`)
-      .bind(...patterns, limit).all();
+    result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE hidden = 0 AND ${where} ORDER BY added_at DESC, id DESC LIMIT ? OFFSET ?`)
+      .bind(...patterns, limit, offset).all();
   }
   return result?.results || [];
 }
@@ -1043,13 +1043,17 @@ function deduplicateTracks(tracks) {
   return output;
 }
 
-async function searchAllSources(env, origin, rawQuery) {
+async function searchAllSources(env, origin, rawQuery, rawOffset = 0) {
   const query = String(rawQuery || "").trim().slice(0, 100);
+  const offset = query ? 0 : Math.max(0, Math.min(Number(rawOffset) || 0, 100_000));
   const results = await Promise.allSettled([
-    searchTracks(env, rawQuery).then(rows => publicTracks(env, origin, rows)),
-    searchAudius(query, env),
+    searchTracks(env, query, SEARCH_LIMIT + 1, offset).then(rows => publicTracks(env, origin, rows)),
+    offset === 0 ? searchAudius(query, env) : Promise.resolve({ skipped: true, tracks: [] }),
   ]);
-  const local = results[0].status === "fulfilled" ? results[0].value.map(track => ({ ...track, source: "VKMuzicX" })) : [];
+  const localRows = results[0].status === "fulfilled" ? results[0].value : [];
+  const localHasMore = localRows.length > SEARCH_LIMIT;
+  const localPage = localRows.slice(0, SEARCH_LIMIT);
+  const local = localPage.map(track => ({ ...track, source: "VKMuzicX" }));
   const external = [];
   const audius = results[1];
   const sources = {
@@ -1073,7 +1077,7 @@ async function searchAllSources(env, origin, rawQuery) {
     if (!validateExternalTarget(track.sourceKey, track.upstreamUrl, track.pageUrl)) return null;
     return { ...track, sourceProof: await createExternalSourceProof(env, track.sourceKey, track.upstreamUrl, track.pageUrl) };
   }));
-  return { query, tracks: authorizedTracks.filter(Boolean), sources };
+  return { query, tracks: authorizedTracks.filter(Boolean), sources, hasMore: !query && localHasMore, nextOffset: offset + localPage.length };
 }
 
 async function handleExternalPlay(env, origin, body) {
@@ -1422,7 +1426,7 @@ async function handleMiniAppApi(request, env, url) {
         return jsonResponse(request, { error: "yt_unavailable", code: "yt_unavailable" }, 502);
       }
     }
-    case "/api/search": return reply(await searchAllSources(env, origin, body.query));
+    case "/api/search": return reply(await searchAllSources(env, origin, body.query, body.offset));
     case "/api/external/play": return reply(await handleExternalPlay(env, origin, body));
     case "/api/tracks": return reply(await handleTracksByIds(env, origin, body));
     case "/api/play": return reply(await authorizePlay(env, origin, auth, body.trackId, lang));
