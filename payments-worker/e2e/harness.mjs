@@ -25,6 +25,7 @@ export function makeWav(seconds = 20, freq = 440) {
 
 export async function startHarness({ extraEnv = {}, tracks = 3 } = {}) {
   const db = createD1();
+  const contexts = new Set();
   const wav = makeWav();
   const files = new Map();
   const names = [["Believer", "Imagine Dragons"], ["Shape of You", "Ed Sheeran"], ["Yulduzlar", "Shahzoda"]];
@@ -68,19 +69,25 @@ export async function startHarness({ extraEnv = {}, tracks = 3 } = {}) {
 
   return {
     db, env, origin, tg,
+    trackContext(context) { contexts.add(context); },
     giveSubscription(userId, plan, days = 20) {
       db.sqlite.prepare("DELETE FROM subscriptions WHERE tg_user_id = ?").run(String(userId));
       db.sqlite.prepare(
         "INSERT INTO subscriptions (tg_user_id, plan, status, expires_at, auto_renew, subscription_charge_id, last_charge_id, updated_at) VALUES (?, ?, 'active', ?, 1, 'c1', 'c1', ?)"
       ).run(String(userId), plan, Math.floor(Date.now() / 1000) + days * 86_400, Math.floor(Date.now() / 1000));
     },
-    async close() { tg.restore(); await new Promise(resolve => server.close(resolve)); },
+    async close() {
+      await Promise.all([...contexts].map(context => context.close().catch(() => {})));
+      tg.restore();
+      await new Promise(resolve => server.close(resolve));
+    },
   };
 }
 
 // Подставляет Telegram.WebApp в страницу до загрузки скриптов приложения.
 export async function openApp(browser, harness, { user = { id: 777, first_name: "Test", language_code: "ru" }, context: existing, startParam = "", adsStub = false } = {}) {
   const context = existing || await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: [] });
+  harness.trackContext?.(context);
   const initData = await signedInitData(user);
   await context.route("https://telegram.org/**", route => route.fulfill({ contentType: "text/javascript", body: "" }));
   await context.addInitScript(({ initData, user, origin, startParam, adsStub }) => {

@@ -187,7 +187,7 @@ await scenario("PREMIUM: скачать трек, отключить сеть и
     await page.waitForSelector("#homeList .track-row");
     assert.match(await page.textContent("#userStatus").catch(() => "") || "", /./);
     await page.click("#homeList .track-row:nth-child(2) .icon-btn");
-    await page.click("#sheetBody .action-row:nth-child(3)");
+    await page.click("#sheetBody .action-row:nth-child(4)");
     await page.waitForFunction(() => JSON.parse(localStorage.getItem("vkmx.offline") || "{}")[2], null, { timeout: 10000 });
     await go(page, "library");
     await page.click('.segment[data-seg="downloads"]');
@@ -211,7 +211,7 @@ await scenario("PREMIUM: плейлисты — создать, добавить
     const { page } = await openApp(browser, h);
     await page.waitForSelector("#homeList .track-row");
     await page.click("#homeList .track-row:nth-child(1) .icon-btn");
-    await page.click("#sheetBody .action-row:nth-child(2)");
+    await page.click("#sheetBody .action-row:nth-child(3)");
     await page.waitForSelector("#sheetBody .action-row");
     await page.click("#sheetBody .action-row:first-child");
     await page.fill(".sheet-input", "Мой плейлист");
@@ -370,38 +370,24 @@ await scenario("баннер CleanAds на главной у бесплатны�
   } finally { await h.close(); }
 });
 
-await scenario("Internet Archive: поиск по кнопке, лицензия в результате, полный трек играет, основной поиск не ломается", async () => {
+await scenario("поиск: Internet Archive исключён, основная библиотека продолжает работать", async () => {
   const h = await startHarness();
   const realFetch = globalThis.fetch;
-  const CC = "https://creativecommons.org/licenses/by/4.0/";
+  let archiveRequests = 0;
   globalThis.fetch = async (input, init) => {
     const u = String(typeof input === "string" ? input : input.url);
-    if (u.startsWith("https://archive.org/advancedsearch.php")) return Response.json({ response: { docs: [{ identifier: "open-band", title: "Open Album", creator: "Open Band", licenseurl: CC }] } });
-    if (u.startsWith("https://archive.org/metadata/open-band")) return Response.json({ metadata: { title: "Open Album", creator: "Open Band", licenseurl: CC }, files: [{ name: "full song.mp3", format: "VBR MP3", length: "187.5", title: "Full Song" }] });
-    if (u.startsWith("https://archive.org/download/")) return new Response("ID3", { status: 206, headers: { "content-type": "audio/mpeg" } });
+    if (u.startsWith("https://archive.org/")) archiveRequests++;
     return realFetch(input, init);
   };
   try {
-    const { page, context } = await openApp(browser, h);
-    const wav = Buffer.alloc(44 + 24000, 128);
-    wav.write("RIFF", 0); wav.writeUInt32LE(36 + 24000, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
-    wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(24000, 40);
-    await context.route("https://archive.org/download/**", route => route.fulfill({ status: 200, contentType: "audio/wav", body: wav }));
+    const { page } = await openApp(browser, h);
     await page.waitForSelector("#homeList .track-row");
     await go(page, "search");
-    await page.fill("#searchInput", "open band");
-    await page.waitForSelector("#iaBlock:not([hidden])");
-    await page.click("#iaBtn");
-    await page.waitForSelector("#iaList .track-row");
-    const row = await page.textContent("#iaList .track-row");
-    assert.match(row, /Full Song/);
-    assert.match(row, /Open Band/);
-    assert.match(row, /CC BY/);
-    assert.match(row, /3:07|3:08/);
-    await page.click("#iaList .track-main");
-    await page.waitForFunction(() => { const a = document.getElementById("audioPlayer"); return !a.paused && a.currentTime > 0.3; }, null, { timeout: 8000 });
-    assert.match(await page.evaluate(() => document.getElementById("audioPlayer").src), /^https:\/\/archive\.org\/download\/open-band\/full%20song\.mp3$/);
-    await shot(page, "24-archive");
+    await page.fill("#searchInput", "shape");
+    await page.waitForSelector("#searchList .track-row");
+    assert.match(await page.textContent("#searchList .track-row"), /Shape of You/);
+    assert.equal(await page.isVisible("#iaBlock"), false);
+    assert.equal(archiveRequests, 0);
   } finally { globalThis.fetch = realFetch; await h.close(); }
 });
 
@@ -517,6 +503,18 @@ await scenario("v9: админ правит и скрывает трек, дар
     await go(page, "premium");
     await page.waitForFunction(() => document.querySelector("#recapGrid")?.textContent.length > 0);
     await shot(page, "27-v9");
+  } finally { await h.close(); }
+});
+
+await scenario("каталог: кнопка «Показать ещё» загружает следующую страницу треков", async () => {
+  const h = await startHarness({ tracks: 35 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForFunction(() => document.querySelectorAll("#homeList .track-row").length === 30);
+    assert.equal(await page.isVisible("#homeMore"), true);
+    await page.click("#homeMore");
+    await page.waitForFunction(() => document.querySelectorAll("#homeList .track-row").length === 35);
+    assert.equal(await page.isVisible("#homeMore"), false);
   } finally { await h.close(); }
 });
 
