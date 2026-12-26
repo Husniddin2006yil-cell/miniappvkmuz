@@ -1,5 +1,5 @@
 /* ==========================================
-   VKMUSICX — дизайн в стиле Spotify
+   Bir oila — собственный дизайн
    тёмный фон · зелёный акцент · нижняя навигация · плеер на весь экран
    ========================================== */
 
@@ -16,7 +16,7 @@
     --card2: #202020;
     --hover: #2a2a2a;
 
-    --green: #1ed760;
+    --green: #ff6b4a;
     --purple: #a78bfa;
     --purple-dark: #6d4aff;
     --pink: #ff5fa2;
@@ -41,7 +41,7 @@ body {
     min-height: 100vh;
     color: var(--text);
     background:
-        linear-gradient(180deg, rgba(30, 215, 96, 0.26) 0, rgba(30, 215, 96, 0.05) 280px, transparent 480px),
+        linear-gradient(180deg, rgba(255, 107, 74, 0.26) 0, rgba(255, 107, 74, 0.05) 280px, transparent 480px),
         var(--bg);
     background-repeat: no-repeat;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
@@ -111,7 +111,7 @@ body.has-mini .app {
     background: var(--green);
     font-size: 18px;
     font-weight: 800;
-    box-shadow: 0 4px 18px rgba(30, 215, 96, 0.35);
+    box-shadow: 0 4px 18px rgba(255, 107, 74, 0.35);
 }
 
 .greet {
@@ -285,7 +285,7 @@ body.has-mini .app {
     background: var(--green);
     font-size: 15px;
     font-weight: 800;
-    box-shadow: 0 8px 28px rgba(30, 215, 96, 0.3);
+    box-shadow: 0 8px 28px rgba(255, 107, 74, 0.3);
     transition: transform 0.15s;
 }
 
@@ -323,7 +323,7 @@ body.has-mini .app {
     margin-top: 16px;
     padding: 10px 12px 10px 10px;
     border-radius: 16px;
-    background: linear-gradient(135deg, rgba(30, 215, 96, 0.18), rgba(255, 255, 255, 0.05));
+    background: linear-gradient(135deg, rgba(255, 107, 74, 0.18), rgba(255, 255, 255, 0.05));
     text-align: left;
 }
 
@@ -431,7 +431,7 @@ body.has-mini .app {
 }
 
 .track-row.current {
-    background: rgba(30, 215, 96, 0.1);
+    background: rgba(255, 107, 74, 0.1);
 }
 
 .track-row.locked {
@@ -464,7 +464,7 @@ body.has-mini .app {
     overflow: hidden;
     border-radius: 6px;
     color: #fff;
-    background: var(--default-cover, linear-gradient(135deg, #5b3df5, #1ed760)) center / cover no-repeat;
+    background: var(--default-cover, linear-gradient(135deg, #5b3df5, #ff6b4a)) center / cover no-repeat;
 }
 
 .track-cover .ico {
@@ -858,6 +858,19 @@ body.has-mini .app {
     font-weight: 700;
 }
 
+.home-more {
+    width: auto;
+    min-width: 180px;
+    margin: 18px auto 0;
+    color: var(--text);
+    background: var(--card);
+}
+
+.home-more:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
 .ghost-btn.danger {
     border-color: rgba(255, 125, 125, 0.4);
     color: var(--danger);
@@ -992,7 +1005,7 @@ body.has-mini .app {
 .lang-option.active {
     border-color: var(--green);
     color: var(--green);
-    background: rgba(30, 215, 96, 0.1);
+    background: rgba(255, 107, 74, 0.1);
 }
 
 
@@ -1036,7 +1049,7 @@ body.has-mini .app {
 .premium-card {
     background:
         linear-gradient(#1c1a29, #151320) padding-box,
-        linear-gradient(135deg, #a78bfa, #ff5fa2, #1ed760) border-box;
+        linear-gradient(135deg, #a78bfa, #ff5fa2, #ff6b4a) border-box;
     border: 1.5px solid transparent;
 }
 
@@ -1135,7 +1148,7 @@ body.has-mini .app {
     background: var(--green);
     font-size: 15px;
     font-weight: 800;
-    box-shadow: 0 8px 26px rgba(30, 215, 96, 0.3);
+    box-shadow: 0 8px 26px rgba(255, 107, 74, 0.3);
     transition: transform 0.15s;
 }
 
@@ -1163,7 +1176,7 @@ body.has-mini .app {
     padding: 12px 14px;
     border-radius: 12px;
     color: #d6f5e1;
-    background: rgba(30, 215, 96, 0.08);
+    background: rgba(255, 107, 74, 0.08);
     font-size: 13px;
     line-height: 1.5;
 }
@@ -1266,7 +1279,7 @@ body.has-mini .app {
 }
 
 .fi-purple { background: linear-gradient(135deg, #8b5cff, #5b39ff); }
-.fi-green { background: linear-gradient(135deg, #1ed760, #0f8f3f); color: #000; }
+.fi-green { background: linear-gradient(135deg, #ff6b4a, #0f8f3f); color: #000; }
 .fi-blue { background: linear-gradient(135deg, #4cc9f0, #3a7bd5); }
 .fi-pink { background: linear-gradient(135deg, #ff5fa2, #c2185b); }
 
@@ -1485,7 +1498,7 @@ footer {
     margin: 8px auto 22px;
     overflow: hidden;
     border-radius: 14px;
-    background: var(--default-cover, linear-gradient(135deg, #5b3df5 0%, #1ed760 100%)) center / cover no-repeat;
+    background: var(--default-cover, linear-gradient(135deg, #5b3df5 0%, #ff6b4a 100%)) center / cover no-repeat;
     box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
 }
 
@@ -1963,3 +1976,284 @@ body.has-mini .toast {
 .yt-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; background: #000; }
 .yt-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .yt-actions { display: flex; gap: 8px; margin-top: 12px; }
+
+
+/* =====================================================================
+   Bir oila — собственная тема: яркие живые цвета на тёмной основе
+   ===================================================================== */
+
+:root {
+    --bg: #0d0b16;
+    --card: #17142a;
+    --card2: #1f1b38;
+    --hover: #2a2547;
+    --green: #ff6b4a;          /* основной акцент (имя оставлено для совместимости) */
+    --accent: #ff6b4a;
+    --accent2: #ffb627;
+    --violet: #8b5cf6;
+    --teal: #14d8b8;
+    --pink: #ff4f9a;
+    --blue: #3da9fc;
+    --muted: #b1abc9;
+    --faint: #766f95;
+    --border: rgba(255, 255, 255, 0.09);
+}
+
+body {
+    background:
+        radial-gradient(520px 360px at 8% -40px, rgba(139, 92, 246, 0.55), transparent 70%),
+        radial-gradient(520px 360px at 100% 40px, rgba(255, 107, 74, 0.40), transparent 70%),
+        radial-gradient(420px 300px at 50% 420px, rgba(20, 216, 184, 0.14), transparent 70%),
+        var(--bg);
+    background-repeat: no-repeat;
+}
+
+.avatar-btn {
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent2), var(--accent) 55%, var(--pink));
+}
+
+.primary-btn,
+.buy-btn {
+    color: #1a0f08;
+    background: linear-gradient(135deg, var(--accent2), var(--accent));
+    box-shadow: 0 8px 28px rgba(255, 107, 74, 0.35);
+}
+
+.chip.active { color: #1a0f08; background: linear-gradient(135deg, var(--accent2), var(--accent)); }
+
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand-logo { width: 26px; height: 26px; flex: 0 0 26px; }
+.brand-name {
+    font-size: 21px;
+    font-weight: 900;
+    letter-spacing: -0.5px;
+    background: linear-gradient(90deg, #ffd166, #ff6b4a 45%, #ff4f9a 75%, #b794ff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+.greet-title.brand { overflow: visible; }
+
+/* --- радио-герой --- */
+.hero.radio {
+    padding: 22px 18px 20px;
+    text-align: center;
+    background: linear-gradient(160deg, #2a1d5e 0%, #4a1f5e 45%, #5e2230 100%);
+    box-shadow: 0 20px 60px rgba(139, 92, 246, 0.28);
+}
+.aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.aurora i { position: absolute; border-radius: 50%; filter: blur(46px); opacity: 0.75; animation: drift 9s ease-in-out infinite alternate; }
+.aurora i:nth-child(1) { width: 190px; height: 190px; left: -50px; top: -40px; background: var(--violet); }
+.aurora i:nth-child(2) { width: 170px; height: 170px; right: -40px; top: 40px; background: var(--accent); animation-delay: -3s; }
+.aurora i:nth-child(3) { width: 160px; height: 160px; left: 30%; bottom: -70px; background: var(--teal); animation-delay: -6s; opacity: 0.55; }
+@keyframes drift { to { transform: translate(26px, -18px) scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .aurora i { animation: none; } }
+
+.hero.radio .hero-badge { color: #ffe3a3; background: rgba(0, 0, 0, 0.3); }
+.hero.radio h1 { margin-top: 12px; font-size: 30px; }
+.radio-play {
+    display: flex;
+    width: 118px;
+    height: 118px;
+    margin: 18px auto 10px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: #1a0f08;
+    background: linear-gradient(135deg, #ffd166, #ff6b4a 60%, #ff4f9a);
+    box-shadow: 0 0 0 10px rgba(255, 255, 255, 0.10), 0 0 0 22px rgba(255, 255, 255, 0.05), 0 16px 40px rgba(255, 107, 74, 0.5);
+    transition: transform 0.15s;
+}
+.radio-play:active { transform: scale(0.94); }
+.radio-play .ico { width: 54px; height: 54px; margin-left: 5px; }
+.radio-play[aria-busy="true"] { opacity: 0.7; }
+.hero.radio p { max-width: none; margin: 8px 0 14px; min-height: 20px; }
+
+.mood-row { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 14px; margin-bottom: -8px; scrollbar-width: none; }
+.mood-row::-webkit-scrollbar { display: none; }
+.mood {
+    flex: 0 0 auto;
+    padding: 10px 16px;
+    border-radius: 999px;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 800;
+    background: linear-gradient(135deg, hsl(var(--h) 85% 58%), hsl(calc(var(--h) + 40) 90% 46%));
+    box-shadow: 0 4px 10px hsl(var(--h) 85% 40% / 0.35);
+}
+.mood:active { transform: scale(0.95); }
+
+/* --- плеер: фон по цвету обложки --- */
+.np-bg {
+    background:
+        radial-gradient(120% 70% at 50% 0%, var(--np-c1, #6d3cf0), transparent 72%),
+        linear-gradient(180deg, var(--np-c2, #2b1560) 0%, #0d0b16 72%);
+}
+
+
+/* =====================================================================
+   Живой фон: мягкое светящееся «дымчатое» свечение, цвет плавно меняется каждые ~5 секунд
+   ===================================================================== */
+
+:root { --amb-base: #090d18; }
+
+body {
+    background: var(--amb-base);
+}
+
+.ambient {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    background: radial-gradient(120% 80% at 50% -10%, rgba(255, 255, 255, 0.05), transparent 60%), var(--amb-base);
+}
+
+.amb-blob {
+    position: absolute;
+    border-radius: 50%;
+    color: #2a4a7a;
+    background: radial-gradient(circle at 50% 50%, currentColor 0%, transparent 68%);
+    opacity: 0.85;
+    transition: color 2.6s ease;
+    will-change: transform;
+}
+.amb-blob.b1 { width: 130vw; height: 90vw; left: -35vw; top: -30vw; animation: ambDrift1 17s ease-in-out infinite alternate; }
+.amb-blob.b2 { width: 110vw; height: 100vw; right: -45vw; top: 25vh; animation: ambDrift2 21s ease-in-out infinite alternate; }
+.amb-blob.b3 { width: 120vw; height: 80vw; left: -10vw; bottom: -35vw; animation: ambDrift3 19s ease-in-out infinite alternate; opacity: 0.6; }
+@keyframes ambDrift1 { to { transform: translate(14vw, 10vw) scale(1.12); } }
+@keyframes ambDrift2 { to { transform: translate(-16vw, -8vw) scale(1.08); } }
+@keyframes ambDrift3 { to { transform: translate(12vw, -10vw) scale(1.15); } }
+
+.amb-wisp {
+    position: absolute;
+    width: 90vw;
+    height: 26vw;
+    color: rgba(255, 255, 255, 0.34);
+    filter: blur(1.4px) drop-shadow(0 0 6px currentColor);
+    transition: color 2.6s ease;
+}
+.amb-wisp.w1 { right: -6vw; top: 3vh; animation: ambFloat 14s ease-in-out infinite alternate; }
+.amb-wisp.w2 { left: -10vw; top: 38vh; opacity: 0.55; animation: ambFloat 18s ease-in-out infinite alternate-reverse; }
+@keyframes ambFloat { from { transform: translate(0, 0) rotate(-2deg); } to { transform: translate(-6vw, 3vh) rotate(3deg); } }
+
+.amb-ring {
+    position: absolute;
+    left: 34vw;
+    top: 56vh;
+    width: 26vw;
+    height: 34vw;
+    border-radius: 50%;
+    border: 5px solid rgba(255, 255, 255, 0.28);
+    filter: blur(3px) drop-shadow(0 0 14px rgba(255, 255, 255, 0.35));
+    animation: ambRing 12s ease-in-out infinite alternate;
+}
+@keyframes ambRing { from { transform: translate(0, 0) scale(1); opacity: 0.55; } to { transform: translate(8vw, -6vh) scale(1.2); opacity: 0.25; } }
+
+/* мерцание: мелкие тёплые искры, плавно загораются и гаснут */
+.amb-sparks {
+    position: absolute;
+    inset: 0;
+    opacity: 0.4;
+    background-image:
+        radial-gradient(1.6px 1.6px at 12% 18%, #fff 50%, transparent 52%),
+        radial-gradient(1.2px 1.2px at 78% 12%, #fff 50%, transparent 52%),
+        radial-gradient(1.8px 1.8px at 46% 34%, #fff 50%, transparent 52%),
+        radial-gradient(1.2px 1.2px at 88% 48%, #fff 50%, transparent 52%),
+        radial-gradient(1.6px 1.6px at 24% 62%, #fff 50%, transparent 52%),
+        radial-gradient(1.2px 1.2px at 64% 74%, #fff 50%, transparent 52%),
+        radial-gradient(1.8px 1.8px at 8% 86%, #fff 50%, transparent 52%),
+        radial-gradient(1.2px 1.2px at 92% 90%, #fff 50%, transparent 52%);
+    animation: ambTwinkle 4.2s ease-in-out infinite alternate;
+}
+.amb-sparks.s2 { transform: scale(-1, 1) translateY(6vh); animation-duration: 5.6s; animation-delay: -2s; opacity: 0.3; }
+@keyframes ambTwinkle { from { opacity: 0.08; } to { opacity: 0.55; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .amb-blob, .amb-wisp, .amb-ring, .amb-sparks { animation: none; }
+}
+
+/* радио-карточка — «стекло» поверх живого фона */
+.hero.radio {
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03));
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+.hero.radio .aurora { display: none; }
+.hero.radio .radio-play {
+    background: linear-gradient(135deg, #ffd166, #ff6b4a 60%, #ff4f9a);
+}
+
+
+/* =====================================================================
+   Радио-шар: живой переливающийся шар вместо кнопки с треугольником
+   ===================================================================== */
+
+.radio-play.orb {
+    position: relative;
+    width: 168px;
+    height: 168px;
+    margin: 18px auto 12px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: #12091f;
+    box-shadow: 0 0 0 9px rgba(255, 255, 255, 0.07), 0 0 0 20px rgba(255, 255, 255, 0.035), 0 18px 54px rgba(255, 79, 154, 0.45), 0 0 70px rgba(139, 92, 246, 0.45);
+    animation: orbBreath 5.5s ease-in-out infinite;
+    isolation: isolate;
+}
+.radio-play.orb::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-shadow: inset 0 0 26px rgba(255, 255, 255, 0.28), inset 0 -18px 30px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+}
+.orb-swirl {
+    position: absolute;
+    inset: -30%;
+    background: conic-gradient(from 0deg, #ffd166, #ff4f9a, #8b5cf6, #3da9fc, #14d8b8, #ffd166);
+    filter: blur(16px) saturate(1.25);
+    animation: orbSpin 9s linear infinite;
+}
+.orb-swirl.two {
+    background: conic-gradient(from 120deg, transparent 0 20%, rgba(255, 255, 255, 0.85) 30%, transparent 42% 70%, rgba(255, 209, 102, 0.9) 82%, transparent 94%);
+    filter: blur(12px);
+    mix-blend-mode: screen;
+    opacity: 0.8;
+    animation: orbSpin 6s linear infinite reverse;
+}
+.orb-glow {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0) 42%), radial-gradient(circle at 70% 82%, rgba(0, 0, 0, 0.35), transparent 55%);
+}
+.orb-logo {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 64px;
+    height: 64px;
+    margin: -32px 0 0 -32px;
+    fill: rgba(255, 255, 255, 0.32);
+    stroke: rgba(255, 255, 255, 0.85);
+    stroke-width: 0.8;
+    filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.6));
+    animation: orbLogo 7s ease-in-out infinite alternate;
+}
+@keyframes orbSpin { to { transform: rotate(360deg); } }
+@keyframes orbBreath { 50% { transform: scale(1.035); } }
+@keyframes orbLogo { from { transform: rotate(-12deg) scale(0.94); } to { transform: rotate(12deg) scale(1.06); } }
+
+/* когда радио играет — шар «дышит» в такт и крутится быстрее */
+.radio-play.orb.is-playing { animation: orbBeat 1.1s ease-in-out infinite; }
+.radio-play.orb.is-playing .orb-swirl { animation-duration: 4s; }
+.radio-play.orb.is-playing .orb-swirl.two { animation-duration: 2.8s; }
+@keyframes orbBeat { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.07); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .radio-play.orb, .orb-swirl, .orb-logo { animation: none; }
+}

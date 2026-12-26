@@ -187,7 +187,7 @@ await scenario("PREMIUM: скачать трек, отключить сеть и
     await page.waitForSelector("#homeList .track-row");
     assert.match(await page.textContent("#userStatus").catch(() => "") || "", /./);
     await page.click("#homeList .track-row:nth-child(2) .icon-btn");
-    await page.click("#sheetBody .action-row:nth-child(3)");
+    await page.click("#sheetBody .action-row:nth-child(4)");
     await page.waitForFunction(() => JSON.parse(localStorage.getItem("vkmx.offline") || "{}")[2], null, { timeout: 10000 });
     await go(page, "library");
     await page.click('.segment[data-seg="downloads"]');
@@ -211,7 +211,7 @@ await scenario("PREMIUM: плейлисты — создать, добавить
     const { page } = await openApp(browser, h);
     await page.waitForSelector("#homeList .track-row");
     await page.click("#homeList .track-row:nth-child(1) .icon-btn");
-    await page.click("#sheetBody .action-row:nth-child(2)");
+    await page.click("#sheetBody .action-row:nth-child(3)");
     await page.waitForSelector("#sheetBody .action-row");
     await page.click("#sheetBody .action-row:first-child");
     await page.fill(".sheet-input", "Мой плейлист");
@@ -518,6 +518,87 @@ await scenario("v9: админ правит и скрывает трек, дар
     await page.waitForFunction(() => document.querySelector("#recapGrid")?.textContent.length > 0);
     await shot(page, "27-v9");
   } finally { await h.close(); }
+});
+
+await scenario("Bir oila: бренд, радио одной кнопкой играет, цветные обложки, фон плеера", async () => {
+  const h = await startHarness({ tracks: 6 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    assert.match(await page.textContent(".brand-name"), /Одна семья/);
+    await page.waitForSelector("#moodRow .mood");
+    await shot(page, "28-bir-oila-home");
+    await page.click("#radioBtn", { force: true });
+    await page.waitForFunction(() => !document.getElementById("audioPlayer").paused);
+    await page.waitForSelector("#radioBtn.is-playing");
+    assert.match(await page.textContent("#radioHint"), /Играет радио семьи/);
+    await shot(page, "28b-orb-playing");
+    await page.click("#radioBtn", { force: true });
+    await page.waitForFunction(() => document.getElementById("audioPlayer").paused);
+    await page.waitForFunction(() => /Пауза/.test(document.getElementById("radioHint").textContent), null, { timeout: 4000 });
+    assert.equal(await page.evaluate(() => document.getElementById("radioBtn").classList.contains("is-playing")), false);
+    await page.click("#radioBtn", { force: true });
+    await page.waitForFunction(() => !document.getElementById("audioPlayer").paused);
+    const bg = await page.evaluate(() => document.querySelector("#homeList .track-cover").style.background);
+    assert.match(bg, /linear-gradient/);
+    await page.click("#miniPlayer .mini-body, #miniBody, .mini-body").catch(() => {});
+    await page.waitForFunction(() => !document.getElementById("nowPlaying").hidden, null, { timeout: 4000 }).catch(() => {});
+    assert.ok(await page.evaluate(() => getComputedStyle(document.getElementById("nowPlaying")).getPropertyValue("--np-c1").trim().length > 0));
+    await shot(page, "29-bir-oila-player");
+  } finally { await h.close(); }
+});
+
+await scenario("Bir oila: живой фон меняет цвет сам и не мешает кликам", async () => {
+  const h = await startHarness({ tracks: 3 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    const color = () => page.evaluate(() => getComputedStyle(document.querySelector(".amb-blob.b1")).color);
+    const first = await page.evaluate(() => document.querySelector(".amb-blob.b1").style.color);
+    await shot(page, "30-ambient-a");
+    await page.waitForFunction(prev => document.querySelector(".amb-blob.b1").style.color !== prev, first, { timeout: 9000 });
+    await page.waitForTimeout(2800);
+    await shot(page, "31-ambient-b");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("ambient")).pointerEvents), "none");
+    await page.click("#radioBtn", { force: true });
+    await page.waitForFunction(() => !document.getElementById("audioPlayer").paused);
+    assert.ok(await color());
+  } finally { await h.close(); }
+});
+
+await scenario("каталог: дизайн сохраняет кнопку «Показать ещё» и загружает следующую страницу", async () => {
+  const h = await startHarness({ tracks: 35 });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  let allTracks;
+  try {
+    await context.route(`${h.origin}/api/search`, async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const offset = Number(route.request().postDataJSON()?.offset || 0);
+      if (!allTracks) {
+        const seed = data.tracks || [];
+        allTracks = Array.from({ length: 35 }, (_, i) => ({
+          ...seed[i % seed.length],
+          id: `pagination-${i + 1}`,
+          title: `Pagination track ${i + 1}`,
+        }));
+      }
+      const tracks = allTracks.slice(offset, offset + 30);
+      await route.fulfill({
+        response,
+        json: { ...data, tracks, hasMore: offset + tracks.length < allTracks.length, nextOffset: offset + tracks.length },
+      });
+    });
+    const { page } = await openApp(browser, h, { context });
+    await page.waitForFunction(() => document.querySelectorAll("#homeList .track-row").length === 30);
+    assert.equal(await page.isVisible("#homeMore"), true);
+    await page.click("#homeMore");
+    await page.waitForFunction(() => document.querySelectorAll("#homeList .track-row").length === 35);
+    assert.equal(await page.isVisible("#homeMore"), false);
+  } finally {
+    await context.close();
+    await h.close();
+  }
 });
 
 await browser.close();

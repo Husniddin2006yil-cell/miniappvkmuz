@@ -226,6 +226,9 @@ const state = {
     playlists: null,
     openPlaylist: null,
     homeTracks: [],
+    homeOffset: 0,
+    homeHasMore: false,
+    homeLoading: false,
     searchTracks: [],
     view: "home",
     segment: "favorites",
@@ -363,8 +366,56 @@ for (const button of $$(".segment")) {
 // Отрисовка списков
 // ---------------------------------------------------------------------------
 
+// Цвет по треку: у каждого трека без обложки свой яркий градиент, а не одна общая картинка.
+// ---------------------------------------------------------------------------
+// Живой фон: палитра плавно меняется каждые ~5 секунд (спокойные, чистые оттенки)
+// ---------------------------------------------------------------------------
+
+const AMBIENT_PALETTES = [
+    ["#23406e", "#2f5d9e", "#9cc3ff"],   // ночной синий
+    ["#0f4a52", "#16808a", "#7cf0e2"],   // бирюза
+    ["#35206b", "#6a43d6", "#c3a6ff"],   // фиолетовый
+    ["#4a1738", "#b02e6b", "#ff9cc2"],   // роза
+    ["#10432f", "#238f62", "#9af0bf"],   // изумруд
+    ["#4a2c10", "#b8681f", "#ffd08a"],   // закат
+];
+
+(function startAmbient() {
+    const root = $("ambient");
+    if (!root) return;
+    const blobs = root.querySelectorAll(".amb-blob");
+    const wisps = root.querySelectorAll(".amb-wisp");
+    let index = Math.floor(Math.random() * AMBIENT_PALETTES.length);
+    let timer = null;
+    const apply = () => {
+        const [a, b, c] = AMBIENT_PALETTES[index];
+        blobs[0].style.color = a; blobs[1].style.color = b; blobs[2].style.color = a;
+        wisps[0].style.color = c; wisps[1].style.color = b;
+        index = (index + 1 + Math.floor(Math.random() * (AMBIENT_PALETTES.length - 1))) % AMBIENT_PALETTES.length;
+    };
+    const run = () => { apply(); if (!matchMedia("(prefers-reduced-motion: reduce)").matches) timer = setInterval(apply, 5000); };
+    document.addEventListener("visibilitychange", () => {
+        clearInterval(timer); timer = null;
+        if (!document.hidden) run();
+    });
+    run();
+})();
+
+function trackHue(track) {
+    const text = `${track?.id ?? ""}${track?.title || ""}${track?.performer || ""}`;
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+    return hash % 360;
+}
+
+function trackGradient(track) {
+    const h = trackHue(track);
+    return `linear-gradient(135deg, hsl(${h} 85% 58%), hsl(${(h + 45) % 360} 90% 46%))`;
+}
+
 function fillCover(container, track, extraClass) {
     container.replaceChildren();
+    container.style.background = trackGradient(track);
     if (extraClass) container.classList.add(extraClass);
     const offlineMeta = Offline.get(track.id);
     if (offlineMeta?.hasCover && (!state.online || !track.coverUrl)) {
@@ -674,11 +725,94 @@ $("grantBtn").addEventListener("click", async () => {
     }
 });
 
-async function loadHome() {
+// ---------------------------------------------------------------------------
+// Радио семьи: одна кнопка — персональная подборка играет сама
+// ---------------------------------------------------------------------------
+
+function shuffled(list) {
+    const copy = list.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+}
+
+async function startRadio(section = "forYou", tag = "") {
+    const button = $("radioBtn");
+    const hint = $("radioHint");
+    if (button.getAttribute("aria-busy") === "true") return;
+    button.setAttribute("aria-busy", "true");
+    hint.textContent = t("radio.loading");
+    try {
+        let tracks = [];
+        if (tg?.initData && state.online) {
+            const first = await api("/api/discover", tag ? { section: "tag", tag } : { section });
+            tracks = first.tracks || [];
+            if (!tag && tracks.length < 8) {
+                const extra = await api("/api/discover", { section: "top" }).catch(() => ({ tracks: [] }));
+                const seen = new Set(tracks.map(x => x.id));
+                tracks = tracks.concat((extra.tracks || []).filter(x => !seen.has(x.id)));
+            }
+        }
+        if (!tracks.length) tracks = state.homeTracks.slice();
+        tracks = tracks.filter(x => !x.external);
+        if (!tracks.length) { hint.textContent = t("radio.empty"); return; }
+        const head = tracks.slice(0, 3);
+        const queue = head.concat(shuffled(tracks.slice(3)));
+        playFromList(queue, 0, "radio");
+    } catch (error) {
+        hint.textContent = error.message || t("radio.empty");
+    } finally {
+        button.removeAttribute("aria-busy");
+    }
+}
+
+function updateRadioOrb(playing = !audio.paused && !audio.ended && Boolean(audio.getAttribute("src"))) {
+    const orb = $("radioBtn");
+    if (!orb) return;
+    const mine = state.context === "radio" && Boolean(state.current);
+    orb.classList.toggle("is-playing", mine && playing);
+    if (mine) $("radioHint").textContent = t(playing ? "radio.playing" : "radio.paused");
+    else if (!orb.hasAttribute("aria-busy")) $("radioHint").textContent = t("radio.hint");
+}
+
+// Первое нажатие запускает радио; пока оно играет, нажатие ставит на паузу и продолжает.
+$("radioBtn").addEventListener("click", () => {
+    if (state.context === "radio" && state.current) togglePlay();
+    else startRadio();
+});
+
+const MOOD_HUES = { chill: 190, party: 320, sad: 230, love: 345, workout: 18, focus: 150, pop: 285, rock: 5, hiphop: 45, electronic: 200, classical: 40, folk: 100, jazz: 260, rnb: 330 };
+
+async function loadMoods() {
+    const row = $("moodRow");
+    row.replaceChildren();
+    const add = (label, hue, handler) => {
+        const chip = el("button", "mood", label);
+        chip.type = "button";
+        chip.style.setProperty("--h", String(hue));
+        chip.addEventListener("click", handler);
+        row.append(chip);
+    };
+    add(t("mood.top"), 28, () => startRadio("top"));
+    add(t("mood.new"), 160, () => startRadio("new"));
+    if (!tg?.initData || !state.online) return;
+    try {
+        const data = await api("/api/discover", { section: "genres" });
+        for (const item of data.tags || []) {
+            if (item.count > 0) add(t(`tag.${item.tag}`), MOOD_HUES[item.tag] ?? 270, () => startRadio("tag", item.tag));
+        }
+    } catch { /* остаются «Топ» и «Новинки» */ }
+}
+
+async function loadHome({ append = false } = {}) {
+    loadMoods();
     loadDiscover();
     renderRecent();
     renderResume();
     const status = $("homeStatus");
+    const moreButton = $("homeMore");
     if (!tg?.initData) {
         status.textContent = t("search.tg");
         return;
@@ -687,18 +821,33 @@ async function loadHome() {
         status.textContent = t("net.offline");
         return;
     }
-    if (state.homeTracks.length && Date.now() - homeLoadedAt < 30_000) return;
+    if (state.homeLoading || (append && !state.homeHasMore)) return;
+    if (!append && state.homeTracks.length && Date.now() - homeLoadedAt < 30_000) {
+        moreButton.hidden = !state.homeHasMore;
+        return;
+    }
+    state.homeLoading = true;
+    moreButton.disabled = append;
     status.textContent = t("search.loading");
     try {
-        const data = await api("/api/search", { query: "" });
-        state.homeTracks = data.tracks || [];
-        homeLoadedAt = Date.now();
+        const data = await api("/api/search", { query: "", offset: append ? state.homeOffset : 0 });
+        const page = data.tracks || [];
+        state.homeTracks = append ? [...state.homeTracks, ...page] : page;
+        state.homeOffset = Number(data.nextOffset) || state.homeTracks.length;
+        state.homeHasMore = Boolean(data.hasMore);
+        if (!append) homeLoadedAt = Date.now();
         status.textContent = state.homeTracks.length ? "" : t("home.empty");
         renderTracks($("homeList"), state.homeTracks, { context: "home" });
+        moreButton.hidden = !state.homeHasMore;
     } catch (error) {
         status.textContent = error.message;
+    } finally {
+        state.homeLoading = false;
+        moreButton.disabled = false;
     }
 }
+
+$("homeMore").addEventListener("click", () => loadHome({ append: true }));
 
 function getRecent() {
     const list = store.get("vkmx.recent", []);
@@ -1683,6 +1832,7 @@ function playFromList(tracks, index, context) {
 }
 
 function playTrackList(tracks, index, context, startAt = 0) {
+    state.context = context;
     state.queue = tracks.slice();
     state.queueIndex = index;
     state.isLocalFile = false;
@@ -1830,6 +1980,7 @@ function updatePlayState() {
     $("btnPlay").setAttribute("aria-label", t(playing ? "aria.pause" : "aria.play"));
     $("miniToggle").setAttribute("aria-label", t(playing ? "aria.pause" : "aria.play"));
     $("visualizer").classList.toggle("playing", playing);
+    updateRadioOrb(playing);
     markCurrentRows();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
 }
@@ -1934,6 +2085,41 @@ function showMini() {
     document.body.classList.add("has-mini");
 }
 
+// Фон полноэкранного плеера подстраивается под цвет обложки (если обложку нельзя прочитать — берём цвет трека).
+function applyPlayerTheme(track) {
+    const np = $("nowPlaying");
+    const h = trackHue(track);
+    const fallback = () => {
+        np.style.setProperty("--np-c1", `hsl(${h} 80% 45%)`);
+        np.style.setProperty("--np-c2", `hsl(${(h + 40) % 360} 70% 22%)`);
+    };
+    fallback();
+    if (!track.coverUrl || !state.online) return;
+    const probe = new Image();
+    probe.crossOrigin = "anonymous";
+    probe.onload = () => {
+        if (state.current?.id !== track.id) return;
+        try {
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 8;
+            const ctx = canvas.getContext("2d", { willReadFrequently: true });
+            ctx.drawImage(probe, 0, 0, 8, 8);
+            const data = ctx.getImageData(0, 0, 8, 8).data;
+            let r = 0, g = 0, b = 0, n = 0;
+            for (let i = 0; i < data.length; i += 4) {
+                const max = Math.max(data[i], data[i + 1], data[i + 2]);
+                const min = Math.min(data[i], data[i + 1], data[i + 2]);
+                const weight = 1 + (max - min) / 64; // яркие цвета важнее серых
+                r += data[i] * weight; g += data[i + 1] * weight; b += data[i + 2] * weight; n += weight;
+            }
+            r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
+            np.style.setProperty("--np-c1", `rgb(${Math.min(255, r + 25)}, ${Math.min(255, g + 25)}, ${Math.min(255, b + 25)})`);
+            np.style.setProperty("--np-c2", `rgb(${Math.round(r * 0.45)}, ${Math.round(g * 0.45)}, ${Math.round(b * 0.45)})`);
+        } catch { /* обложка недоступна для чтения: остаётся цвет трека */ }
+    };
+    probe.src = track.coverUrl;
+}
+
 function renderCurrentTrackInfo() {
     const track = state.current;
     if (!track) return;
@@ -1943,6 +2129,9 @@ function renderCurrentTrackInfo() {
     $("npTitle").textContent = track.title;
     $("npArtist").textContent = artist;
     fillCover($("miniCover"), track);
+
+    applyPlayerTheme(track);
+    $("npCoverFallback").style.background = trackGradient(track);
 
     const img = $("npCoverImg");
     img.hidden = true;
