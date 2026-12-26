@@ -248,7 +248,8 @@ test("search matches every word, escapes wildcards, and never leaks stream links
   const [call] = db.calls.filter(item => item.kind === "all");
   assert.equal((call.sql.match(/search_text LIKE/g) || []).length, 2);
   assert.deepEqual(call.values.slice(0, 2), ["%елка%", "%100\\%\\_дорога%"]);
-  assert.equal(call.values[2], 30);
+  assert.equal(call.values[2], 31);
+  assert.equal(call.values[3], 0);
 });
 
 test("an empty search returns the newest tracks", async () => {
@@ -258,6 +259,35 @@ test("an empty search returns the newest tracks", async () => {
   const [call] = db.calls.filter(item => item.kind === "all");
   assert.match(call.sql, /ORDER BY added_at DESC/);
   assert.doesNotMatch(call.sql, /LIKE/);
+});
+
+test("home catalog loads tracks in 30-item pages and reports when another page exists", async () => {
+  const rows = Array.from({ length: 31 }, (_, index) => ({ id: index + 1, title: `Track ${index + 1}`, performer: "Artist", duration: 120 }));
+  const db = makeDb({
+    all: async (sql, values) => {
+      if (sql.includes("hidden = 1")) return { results: [] };
+      const limit = values.at(-2);
+      const offset = values.at(-1);
+      return { results: rows.slice(offset, offset + limit) };
+    },
+  });
+  const initData = await signedInitData();
+  const env = { DB: db, BOT_TOKEN };
+
+  const first = await worker.fetch(jsonRequest("/api/search", { initData, query: "", offset: 0 }), env);
+  const firstBody = await first.json();
+  assert.equal(firstBody.tracks.length, 30);
+  assert.equal(firstBody.hasMore, true);
+  assert.equal(firstBody.nextOffset, 30);
+  assert.equal(firstBody.tracks[0].title, "Track 1");
+  assert.equal(firstBody.tracks[29].title, "Track 30");
+
+  const second = await worker.fetch(jsonRequest("/api/search", { initData, query: "", offset: firstBody.nextOffset }), env);
+  const secondBody = await second.json();
+  assert.equal(secondBody.tracks.length, 1);
+  assert.equal(secondBody.hasMore, false);
+  assert.equal(secondBody.nextOffset, 31);
+  assert.equal(secondBody.tracks[0].title, "Track 31");
 });
 
 test("stream proxies Telegram audio with Range support and rejects bad tokens", async t => {
@@ -376,6 +406,30 @@ test("audio posted in a different channel is not indexed", async t => {
     channel_post: { message_id: 1, chat: { id: -999, type: "channel" }, audio: { file_id: "F", file_unique_id: "U", title: "x" } },
   }, { DB: db, BOT_TOKEN, CHANNEL_ID: "-1001" });
   assert.equal(db.calls.some(call => call.sql?.startsWith("INSERT OR IGNORE INTO tracks")), false);
+});
+
+test("music posts from every configured source channel are indexed into the same catalog", async t => {
+  const db = makeDb({
+    run: async sql => sql.startsWith("INSERT OR IGNORE INTO tracks") ? { meta: { changes: 1, last_row_id: 42 } } : { meta: { changes: 1 } },
+  });
+  mockTelegram(t, async () => ({}));
+  const env = { DB: db, BOT_TOKEN, CHANNEL_ID: "-1001", CHANNEL_IDS: "-1001, -1002" };
+
+  for (const [id, channelId] of [[10, "-1001"], [11, "-1002"]]) {
+    await webhookRequest({
+      update_id: id,
+      channel_post: { message_id: id, chat: { id: Number(channelId), type: "channel" }, audio: { file_id: `F${id}`, file_unique_id: `U${id}`, title: `Track ${id}` } },
+    }, env);
+  }
+  const inserted = db.calls.filter(call => call.sql?.startsWith("INSERT OR IGNORE INTO tracks"));
+  assert.equal(inserted.length, 2);
+  assert.deepEqual(inserted.map(call => call.values[8]), ["-1001", "-1002"]);
+
+  await webhookRequest({
+    update_id: 12,
+    channel_post: { message_id: 12, chat: { id: -999, type: "channel" }, audio: { file_id: "F12", file_unique_id: "U12", title: "Not allowed" } },
+  }, env);
+  assert.equal(db.calls.filter(call => call.sql?.startsWith("INSERT OR IGNORE INTO tracks")).length, 2);
 });
 
 test("an administrator's private audio is published to the channel and indexed; a regular user's audio is never published directly", async t => {

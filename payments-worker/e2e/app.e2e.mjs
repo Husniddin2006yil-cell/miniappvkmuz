@@ -370,38 +370,24 @@ await scenario("баннер CleanAds на главной у бесплатны�
   } finally { await h.close(); }
 });
 
-await scenario("Internet Archive: поиск по кнопке, лицензия в результате, полный трек играет, основной поиск не ломается", async () => {
+await scenario("поиск: Internet Archive исключён, основная библиотека продолжает работать", async () => {
   const h = await startHarness();
   const realFetch = globalThis.fetch;
-  const CC = "https://creativecommons.org/licenses/by/4.0/";
+  let archiveRequests = 0;
   globalThis.fetch = async (input, init) => {
     const u = String(typeof input === "string" ? input : input.url);
-    if (u.startsWith("https://archive.org/advancedsearch.php")) return Response.json({ response: { docs: [{ identifier: "open-band", title: "Open Album", creator: "Open Band", licenseurl: CC }] } });
-    if (u.startsWith("https://archive.org/metadata/open-band")) return Response.json({ metadata: { title: "Open Album", creator: "Open Band", licenseurl: CC }, files: [{ name: "full song.mp3", format: "VBR MP3", length: "187.5", title: "Full Song" }] });
-    if (u.startsWith("https://archive.org/download/")) return new Response("ID3", { status: 206, headers: { "content-type": "audio/mpeg" } });
+    if (u.startsWith("https://archive.org/")) archiveRequests++;
     return realFetch(input, init);
   };
   try {
-    const { page, context } = await openApp(browser, h);
-    const wav = Buffer.alloc(44 + 24000, 128);
-    wav.write("RIFF", 0); wav.writeUInt32LE(36 + 24000, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
-    wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(24000, 40);
-    await context.route("https://archive.org/download/**", route => route.fulfill({ status: 200, contentType: "audio/wav", body: wav }));
+    const { page } = await openApp(browser, h);
     await page.waitForSelector("#homeList .track-row");
     await go(page, "search");
-    await page.fill("#searchInput", "open band");
-    await page.waitForSelector("#iaBlock:not([hidden])");
-    await page.click("#iaBtn");
-    await page.waitForSelector("#iaList .track-row");
-    const row = await page.textContent("#iaList .track-row");
-    assert.match(row, /Full Song/);
-    assert.match(row, /Open Band/);
-    assert.match(row, /CC BY/);
-    assert.match(row, /3:07|3:08/);
-    await page.click("#iaList .track-main");
-    await page.waitForFunction(() => { const a = document.getElementById("audioPlayer"); return !a.paused && a.currentTime > 0.3; }, null, { timeout: 8000 });
-    assert.match(await page.evaluate(() => document.getElementById("audioPlayer").src), /^https:\/\/archive\.org\/download\/open-band\/full%20song\.mp3$/);
-    await shot(page, "24-archive");
+    await page.fill("#searchInput", "shape");
+    await page.waitForSelector("#searchList .track-row");
+    assert.match(await page.textContent("#searchList .track-row"), /Shape of You/);
+    assert.equal(await page.isVisible("#iaBlock"), false);
+    assert.equal(archiveRequests, 0);
   } finally { globalThis.fetch = realFetch; await h.close(); }
 });
 
@@ -520,6 +506,18 @@ await scenario("v9: админ правит и скрывает трек, дар
   } finally { await h.close(); }
 });
 
+await scenario("каталог: кнопка «Показать ещё» загружает следующую страницу треков", async () => {
+  const h = await startHarness({ tracks: 35 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForFunction(() => document.querySelectorAll("#homeList .track-row").length === 30);
+    assert.equal(await page.isVisible("#homeMore"), true);
+    await page.click("#homeMore");
+    await page.waitForFunction(() => document.querySelectorAll("#homeList .track-row").length === 35);
+    assert.equal(await page.isVisible("#homeMore"), false);
+  } finally { await h.close(); }
+});
+
 await scenario("Bir oila: бренд, радио одной кнопкой играет, цветные обложки, фон плеера", async () => {
   const h = await startHarness({ tracks: 6 });
   try {
@@ -564,41 +562,6 @@ await scenario("Bir oila: живой фон меняет цвет сам и не
     await page.waitForFunction(() => !document.getElementById("audioPlayer").paused);
     assert.ok(await color());
   } finally { await h.close(); }
-});
-
-await scenario("каталог: дизайн сохраняет кнопку «Показать ещё» и загружает следующую страницу", async () => {
-  const h = await startHarness({ tracks: 35 });
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-  let allTracks;
-  try {
-    await context.route(`${h.origin}/api/search`, async route => {
-      const response = await route.fetch();
-      const data = await response.json();
-      const offset = Number(route.request().postDataJSON()?.offset || 0);
-      if (!allTracks) {
-        const seed = data.tracks || [];
-        allTracks = Array.from({ length: 35 }, (_, i) => ({
-          ...seed[i % seed.length],
-          id: `pagination-${i + 1}`,
-          title: `Pagination track ${i + 1}`,
-        }));
-      }
-      const tracks = allTracks.slice(offset, offset + 30);
-      await route.fulfill({
-        response,
-        json: { ...data, tracks, hasMore: offset + tracks.length < allTracks.length, nextOffset: offset + tracks.length },
-      });
-    });
-    const { page } = await openApp(browser, h, { context });
-    await page.waitForFunction(() => document.querySelectorAll("#homeList .track-row").length === 30);
-    assert.equal(await page.isVisible("#homeMore"), true);
-    await page.click("#homeMore");
-    await page.waitForFunction(() => document.querySelectorAll("#homeList .track-row").length === 35);
-    assert.equal(await page.isVisible("#homeMore"), false);
-  } finally {
-    await context.close();
-    await h.close();
-  }
 });
 
 await browser.close();

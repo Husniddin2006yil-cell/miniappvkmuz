@@ -807,7 +807,7 @@ async function loadMoods() {
 }
 
 async function loadHome({ append = false } = {}) {
-    loadMoods();
+    if (!append) loadMoods();
     loadDiscover();
     renderRecent();
     renderResume();
@@ -846,8 +846,6 @@ async function loadHome({ append = false } = {}) {
         moreButton.disabled = false;
     }
 }
-
-$("homeMore").addEventListener("click", () => loadHome({ append: true }));
 
 function getRecent() {
     const list = store.get("vkmx.recent", []);
@@ -966,7 +964,7 @@ async function runSearch(query) {
     }
 }
 
-// Legacy IA panel handlers remain for compatibility; the panel stays hidden because IA is in /api/search.
+// Legacy Archive handlers remain for compatibility; the source is excluded from the current main search.
 let iaSeq = 0;
 
 function resetArchive(query) {
@@ -2806,6 +2804,8 @@ $("langBtn").addEventListener("click", () => {
 document.addEventListener("click", event => {
     if (event.target.closest("button")) haptic("light");
 });
+
+$("homeMore").addEventListener("click", () => loadHome({ append: true }));
 
 function registerServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
