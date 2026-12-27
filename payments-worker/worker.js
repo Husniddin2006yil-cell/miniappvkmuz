@@ -768,8 +768,10 @@ async function handleAdminAudio(env, message) {
     await reply(tr(lang, "admin.exists"));
     return;
   }
-  const sent = await telegramApi(env, "sendAudio", { chat_id: env.CHANNEL_ID, audio: message.audio.file_id });
-  const { track, created } = await indexTrack(env, sent);
+  // Подпись админа (например «#pop #love») переносим в канал — из неё берутся теги для настроений.
+  const caption = String(message.caption || "").slice(0, 1000);
+  const sent = await telegramApi(env, "sendAudio", { chat_id: env.CHANNEL_ID, audio: message.audio.file_id, ...(caption ? { caption } : {}) });
+  const { track, created } = await indexTrack(env, sent?.caption || !caption ? sent : { ...sent, caption });
   await reply(created && track ? tr(lang, "admin.added", { track: displayTrackName(track) }) : tr(lang, "admin.published"));
 }
 

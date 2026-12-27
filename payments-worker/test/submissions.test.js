@@ -224,3 +224,15 @@ it("гонка: другой админ успел одобрить между �
   assert.equal(calls(tg, "sendAudio").filter(payload => payload.chat_id === "-1001").length, 0, "проигравший в гонке ничего не публикует");
   assert.equal(calls(tg, "answerCallbackQuery").at(-1).show_alert, true);
 });
+
+it("админ шлёт аудио с подписью #pop #love → сразу в канал и каталог, теги сохранены, подпись ушла в канал", async t => {
+  const { db, env, tg } = setup(t);
+  await webhook(env, { message: { message_id: 9, from: { id: ADMIN, first_name: "Boss" }, chat: { id: ADMIN, type: "private" }, audio: audio(), caption: "#pop #love" } });
+  const toChannel = calls(tg, "sendAudio").filter(payload => payload.chat_id === "-1001");
+  assert.equal(toChannel.length, 1);
+  assert.equal(toChannel[0].caption, "#pop #love");
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM tracks").get().n, 1);
+  const tags = db.sqlite.prepare("SELECT tag FROM track_tags ORDER BY tag").all().map(r => r.tag);
+  assert.deepEqual(tags, ["love", "pop"]);
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM audio_submissions").get().n, 0, "заявка не создаётся");
+});
