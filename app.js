@@ -714,6 +714,11 @@ function renderAdminPayments(list) {
     }
 }
 
+$("addTrackBtn").addEventListener("click", () => {
+    const url = `https://t.me/${BOT_USERNAME}`;
+    if (tg?.openTelegramLink) tg.openTelegramLink(url); else window.open(url, "_blank");
+});
+
 $("grantBtn").addEventListener("click", async () => {
     try {
         const r = await api("/api/admin/grant", { userId: $("grantId").value.trim(), days: Number($("grantDays").value) });
