@@ -13,6 +13,8 @@ export function installEmptyOpenCatalogs(t) {
     if (url.hostname === "api.audius.co" && url.pathname === "/v1/tracks/search") {
       return Response.json({ data: [] });
     }
+    if (url.hostname === "api.deezer.com") return Response.json({ data: [] });
+    if (url.hostname === "itunes.apple.com") return Response.json({ results: [] });
     return previous(input, init);
   };
   t.after(() => { globalThis.fetch = previous; });

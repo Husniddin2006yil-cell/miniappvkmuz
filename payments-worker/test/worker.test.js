@@ -242,7 +242,7 @@ test("search matches every word, escapes wildcards, and never leaks stream links
   assert.equal(body.tracks.length, 1);
   assert.equal(body.tracks[0].title, "Дорога");
   assert.equal(body.tracks[0].streamUrl, undefined, "stream links are issued only by /api/play so the daily limit cannot be bypassed");
-  assert.equal(body.tracks[0].coverUrl, null);
+  assert.match(body.tracks[0].coverUrl, /\/api\/cover\?id=/);
   assert.equal(JSON.stringify(body).includes(BOT_TOKEN), false);
 
   const [call] = db.calls.filter(item => item.kind === "all");

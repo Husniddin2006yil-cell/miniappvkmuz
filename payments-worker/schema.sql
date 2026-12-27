@@ -69,6 +69,12 @@ CREATE TABLE IF NOT EXISTS track_covers (
   thumb_file_id TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS track_cover_ext (
+  track_id INTEGER PRIMARY KEY,
+  url TEXT,
+  checked_at INTEGER NOT NULL
+);
+
 -- Избранное пользователя.
 CREATE TABLE IF NOT EXISTS favorites (
   tg_user_id TEXT NOT NULL,
