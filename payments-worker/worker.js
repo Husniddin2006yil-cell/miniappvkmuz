@@ -5,6 +5,7 @@ import { searchCcMixter } from "./ccmixter.js";
 import { searchYouTube, YouTubeError } from "./youtube.js";
 import { createDiscover, parseTags } from "./discover.js";
 import { fetchAudiusStream, isAudiusPageUrl, isAudiusStreamUrl, searchAudius } from "./audius.js";
+import { findCoverUrl, isAllowedCoverUrl } from "./covers.js";
 
 const PLANS = {
   pro: { name: "PRO", stars: 99 },
@@ -470,7 +471,7 @@ async function publicTracks(env, origin, rows) {
     title: cleanTrackText(row.title) || "Untitled",
     performer: cleanTrackText(row.performer),
     duration: Number(row.duration) || 0,
-    coverUrl: row.has_cover ? `${origin}/api/cover?id=${row.id}&t=${await signToken(key, "cover", row.id, exp)}` : null,
+    coverUrl: `${origin}/api/cover?id=${row.id}&t=${await signToken(key, "cover", row.id, exp)}`,
   })));
 }
 
@@ -629,14 +630,39 @@ async function handleCover(request, env, url) {
   if (!env.BOT_TOKEN || !env.DB) return textResponse("Service is not configured", 503);
   const id = parseId(url.searchParams.get("id"));
   if (!id || !(await verifyToken(env, "cover", id, url.searchParams.get("t")))) return textResponse("Forbidden", 403);
+  const imageHeaders = contentType => {
+    const headers = new Headers(corsHeaders(request));
+    headers.set("Content-Type", contentType || "image/jpeg");
+    headers.set("Cache-Control", "private, max-age=86400");
+    return headers;
+  };
+  // 1) Обложка из каталога Deezer/iTunes (в хорошем качестве); ищем один раз и кэшируем ссылку.
+  try {
+    let ext = await env.DB.prepare("SELECT url, checked_at FROM track_cover_ext WHERE track_id = ?").bind(id).first();
+    const now = Math.floor(Date.now() / 1000);
+    if (!ext || (!ext.url && now - Number(ext.checked_at) > 30 * 86_400)) {
+      const track = await env.DB.prepare("SELECT title, performer FROM tracks WHERE id = ? AND hidden = 0").bind(id).first();
+      if (track) {
+        const found = await findCoverUrl(cleanTrackText(track.performer), cleanTrackText(track.title));
+        if (!found.error) {
+          await env.DB.prepare("INSERT OR REPLACE INTO track_cover_ext (track_id, url, checked_at) VALUES (?, ?, ?)").bind(id, found.url, now).run();
+          ext = { url: found.url };
+        }
+      }
+    }
+    if (ext?.url && isAllowedCoverUrl(ext.url)) {
+      const image = await fetch(ext.url);
+      if (image.ok) return new Response(image.body, { status: 200, headers: imageHeaders(image.headers.get("Content-Type")) });
+    }
+  } catch (error) {
+    console.error("Cover lookup failed", error?.message);
+  }
+  // 2) Запасной вариант — миниатюра из Telegram.
   const cover = await env.DB.prepare("SELECT thumb_file_id FROM track_covers WHERE track_id = ?").bind(id).first();
   if (!cover) return textResponse("No cover", 404);
   const upstream = await fetchTelegramFile(env, cover.thumb_file_id, null);
   if (!upstream.ok) return textResponse("Could not fetch the cover", 502);
-  const headers = new Headers(corsHeaders(request));
-  headers.set("Content-Type", upstream.headers.get("Content-Type") || "image/jpeg");
-  headers.set("Cache-Control", "private, max-age=86400");
-  return new Response(upstream.body, { status: 200, headers });
+  return new Response(upstream.body, { status: 200, headers: imageHeaders(upstream.headers.get("Content-Type")) });
 }
 
 function trackFromMessage(message) {
