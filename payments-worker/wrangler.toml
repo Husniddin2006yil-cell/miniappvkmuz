@@ -14,8 +14,6 @@ ADMIN_IDS = "1999635628"
 # Реклама CleanAds (rewarded video). ID площадки не секретный.
 CLEANADS_PLACEMENT_ID = "pl_Ycbo7Gagbhf0"
 CLEANADS_BANNER_PLACEMENT_ID = "pl_nCUhrHfu2LRU"
-# Тестовый режим CleanAds (пример рекламы, без оплаты). Для боевого режима удалить эту строку.
-CLEANADS_TEST = "1"
 # Прослушивание безлимитно для всех (лимитов на плеер нет).
 
 [[d1_databases]]
