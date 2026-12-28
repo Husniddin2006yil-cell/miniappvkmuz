@@ -2070,6 +2070,7 @@ body {
     box-shadow: 0 4px 10px hsl(var(--h) 85% 40% / 0.35);
 }
 .mood:active { transform: scale(0.95); }
+.mood.suggested { box-shadow: 0 0 0 2px hsla(var(--h), 90%, 70%, 0.9), 0 6px 18px hsla(var(--h), 90%, 55%, 0.4); }
 
 /* --- плеер: фон по цвету обложки --- */
 .np-bg {
@@ -2244,3 +2245,47 @@ body {
 @media (prefers-reduced-motion: reduce) {
     .radio-play.orb, .orb-swirl, .orb-logo { animation: none; }
 }
+
+/* --- новогодняя заставка --- */
+.ny-intro {
+    position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 24px 22px calc(24px + env(safe-area-inset-bottom)); text-align: center; color: #fff; overflow: hidden;
+    background: radial-gradient(120% 90% at 50% 0%, #2b1a6b 0%, #120b3a 55%, #07051f 100%);
+    transition: opacity 0.45s ease;
+}
+.ny-intro[hidden] { display: none; }
+.ny-intro.leaving { opacity: 0; pointer-events: none; }
+.ny-scene { width: min(70vw, 280px); height: auto; filter: drop-shadow(0 10px 30px rgba(80, 255, 170, 0.25)); }
+.ny-star { transform-origin: 150px 76px; animation: nyPulse 1.6s ease-in-out infinite; }
+.ny-lights circle { animation: nyTwinkle 1.4s ease-in-out infinite; }
+.ny-lights circle:nth-child(2n) { animation-delay: 0.35s; }
+.ny-lights circle:nth-child(3n) { animation-delay: 0.7s; }
+.ny-title { margin: 8px 0 0; font-size: 28px; font-weight: 900; letter-spacing: 0.2px; }
+.ny-year {
+    font-size: 64px; font-weight: 900; line-height: 1.05;
+    background: linear-gradient(90deg, #ffd23f, #ff4d6d, #b86bff, #4dc3ff, #ffd23f); background-size: 300% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent; animation: nyShift 5s linear infinite;
+}
+.ny-sub { margin: 6px 0 20px; max-width: 320px; font-size: 14px; line-height: 1.45; opacity: 0.85; }
+.ny-go { min-width: 240px; }
+.ny-skip { margin-top: 12px; padding: 8px 14px; color: rgba(255, 255, 255, 0.7); font-size: 13px; font-weight: 700; text-decoration: underline; background: none; }
+.ny-snow { position: absolute; inset: 0; pointer-events: none; }
+.ny-snow i { position: absolute; top: -10px; width: 6px; height: 6px; border-radius: 50%; background: #fff; opacity: 0.85; animation: nyFall 8s linear infinite; }
+.ny-snow i:nth-child(3n) { width: 4px; height: 4px; animation-duration: 11s; }
+.ny-snow i:nth-child(4n) { width: 8px; height: 8px; animation-duration: 6.5s; opacity: 0.6; }
+.ny-snow i:nth-child(1) { left: 4%; animation-delay: -1s; } .ny-snow i:nth-child(2) { left: 11%; animation-delay: -5s; }
+.ny-snow i:nth-child(3) { left: 17%; animation-delay: -3s; } .ny-snow i:nth-child(4) { left: 24%; animation-delay: -7s; }
+.ny-snow i:nth-child(5) { left: 31%; animation-delay: -2s; } .ny-snow i:nth-child(6) { left: 37%; animation-delay: -6s; }
+.ny-snow i:nth-child(7) { left: 43%; animation-delay: -4s; } .ny-snow i:nth-child(8) { left: 49%; animation-delay: -8s; }
+.ny-snow i:nth-child(9) { left: 55%; animation-delay: -1.5s; } .ny-snow i:nth-child(10) { left: 61%; animation-delay: -5.5s; }
+.ny-snow i:nth-child(11) { left: 67%; animation-delay: -3.5s; } .ny-snow i:nth-child(12) { left: 72%; animation-delay: -7.5s; }
+.ny-snow i:nth-child(13) { left: 77%; animation-delay: -2.5s; } .ny-snow i:nth-child(14) { left: 82%; animation-delay: -6.5s; }
+.ny-snow i:nth-child(15) { left: 87%; animation-delay: -4.5s; } .ny-snow i:nth-child(16) { left: 92%; animation-delay: -0.5s; }
+.ny-snow i:nth-child(17) { left: 96%; animation-delay: -8.5s; } .ny-snow i:nth-child(18) { left: 8%; animation-delay: -9s; }
+.ny-snow i:nth-child(19) { left: 28%; animation-delay: -10s; } .ny-snow i:nth-child(20) { left: 52%; animation-delay: -9.5s; }
+.ny-snow i:nth-child(21) { left: 70%; animation-delay: -10.5s; } .ny-snow i:nth-child(22) { left: 89%; animation-delay: -11s; }
+@keyframes nyFall { to { transform: translate3d(24px, 105vh, 0); } }
+@keyframes nyTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+@keyframes nyPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+@keyframes nyShift { to { background-position: -300% 0; } }
+@media (prefers-reduced-motion: reduce) { .ny-snow i, .ny-star, .ny-lights circle, .ny-year { animation: none; } }

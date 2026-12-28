@@ -137,6 +137,110 @@ function confirmDialog(title, text, okText) {
 }
 
 // ---------------------------------------------------------------------------
+// Новогодняя заставка: картинка + мелодия «Jingle Bells» (народная мелодия, играет синтезатор прямо в приложении)
+// ---------------------------------------------------------------------------
+
+const NY_MELODY = [[76, 1], [76, 1], [76, 2], [76, 1], [76, 1], [76, 2], [76, 1], [79, 1], [72, 1.5], [74, 0.5], [76, 4],
+    [77, 1], [77, 1], [77, 1.5], [77, 0.5], [77, 1], [76, 1], [76, 1], [76, 0.5], [76, 0.5], [76, 1], [74, 1], [74, 1], [76, 1], [74, 2], [79, 2]];
+const NY_BEAT = 0.4;
+let nyCtx = null;
+let nyMaster = null;
+let nyPlaying = false;
+let nyTimer = 0;
+const nyForced = () => window.VKMX_NY === true || new URLSearchParams(location.search).get("ny") === "1";
+
+function nyActive(now = new Date()) {
+    if (window.VKMX_NY === false) return false;
+    if (nyForced()) return true;
+    const month = now.getMonth() + 1;
+    const day = now.getDate();
+    return (month === 12 && day >= 20) || (month === 1 && day <= 14);
+}
+
+function nyBell(ctx, out, midi, when, length) {
+    const freq = 440 * Math.pow(2, (midi - 69) / 12);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.exponentialRampToValueAtTime(0.3, when + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + Math.max(0.5, length * NY_BEAT * 1.6));
+    gain.connect(out);
+    for (const [mult, type, level] of [[1, "sine", 1], [2.76, "sine", 0.22], [2, "triangle", 0.3]]) {
+        const osc = ctx.createOscillator();
+        const part = ctx.createGain();
+        part.gain.value = level;
+        osc.type = type;
+        osc.frequency.value = freq * mult;
+        osc.connect(part);
+        part.connect(gain);
+        osc.start(when);
+        osc.stop(when + length * NY_BEAT * 1.7 + 0.2);
+    }
+}
+
+const nyRenderButton = () => { $("nyGo").textContent = t(nyPlaying ? "ny.enter" : "ny.music"); };
+
+function nyStartMusic() {
+    if (nyPlaying) return;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try {
+        nyCtx = nyCtx && nyCtx.state !== "closed" ? nyCtx : new Ctx();
+        nyCtx.resume?.();
+        nyMaster = nyCtx.createGain();
+        nyMaster.gain.value = 0.9;
+        nyMaster.connect(nyCtx.destination);
+        let at = nyCtx.currentTime + 0.15;
+        for (const [midi, beats] of NY_MELODY) {
+            nyBell(nyCtx, nyMaster, midi, at, beats);
+            nyBell(nyCtx, nyMaster, midi - 12, at, beats);
+            at += beats * NY_BEAT;
+        }
+        nyPlaying = true;
+        nyRenderButton();
+        nyTimer = setTimeout(closeNewYear, (at - nyCtx.currentTime) * 1000 + 1200);
+    } catch { /* звук недоступен — остаётся картинка */ }
+}
+
+function closeNewYear() {
+    clearTimeout(nyTimer);
+    const box = $("nyIntro");
+    if (!box || box.hidden) return;
+    try {
+        if (nyMaster && nyCtx) {
+            nyMaster.gain.setTargetAtTime(0.0001, nyCtx.currentTime, 0.15);
+            const ctx = nyCtx;
+            setTimeout(() => ctx.close?.().catch(() => {}), 800);
+        }
+    } catch { /* ignore */ }
+    nyPlaying = false;
+    box.classList.add("leaving");
+    setTimeout(() => { box.hidden = true; box.classList.remove("leaving"); }, 450);
+}
+
+function showNewYear() {
+    const box = $("nyIntro");
+    if (!box || !nyActive()) return;
+    const today = new Date().toDateString();
+    if (!nyForced() && store.get("vkmx.ny") === today) return;
+    store.set("vkmx.ny", today);
+    const now = new Date();
+    $("nyTitle").textContent = t("ny.title");
+    $("nyYear").textContent = String(now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear());
+    box.hidden = false;
+    nyRenderButton();
+    $("nyGo").addEventListener("click", () => { if (nyPlaying) closeNewYear(); else nyStartMusic(); });
+    $("nySkip").addEventListener("click", closeNewYear);
+    // Некоторые WebView разрешают звук сразу; если нет — ждём нажатия кнопки.
+    try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) {
+            nyCtx = new Ctx();
+            if (nyCtx.state === "running") nyStartMusic();
+        }
+    } catch { /* ignore */ }
+}
+
+// ---------------------------------------------------------------------------
 // Язык
 // ---------------------------------------------------------------------------
 
@@ -788,6 +892,59 @@ $("radioBtn").addEventListener("click", () => {
     else startRadio();
 });
 
+// Режимы радио по времени суток: каждый берёт треки с подходящими тегами, а если их мало — запасной раздел.
+const RADIO_MODES = {
+    morning: { icon: "🌅", hue: 38, tags: ["chill", "pop", "folk", "focus"], fallback: "new" },
+    road: { icon: "🚗", hue: 175, tags: ["party", "pop", "hiphop", "rock", "workout", "electronic"], fallback: "top" },
+    evening: { icon: "🌙", hue: 255, tags: ["chill", "love", "sad", "jazz", "classical", "rnb"], fallback: "forYou" }
+};
+
+function currentRadioMode(date = new Date()) {
+    const hour = date.getHours();
+    if (hour >= 5 && hour < 12) return "morning";
+    if (hour >= 12 && hour < 19) return "road";
+    return "evening";
+}
+
+async function startRadioMode(mode) {
+    const config = RADIO_MODES[mode];
+    if (!config) return startRadio();
+    const button = $("radioBtn");
+    const hint = $("radioHint");
+    if (button.getAttribute("aria-busy") === "true") return;
+    button.setAttribute("aria-busy", "true");
+    hint.textContent = t("radio.loading");
+    try {
+        let tracks = [];
+        if (tg?.initData && state.online) {
+            const genres = await api("/api/discover", { section: "genres" }).catch(() => ({ tags: [] }));
+            const have = new Set((genres.tags || []).filter(item => item.count > 0).map(item => item.tag));
+            const picked = config.tags.filter(tag => have.has(tag)).slice(0, 3);
+            const batches = await Promise.all(picked.map(tag => api("/api/discover", { section: "tag", tag }).catch(() => ({ tracks: [] }))));
+            const seen = new Set();
+            for (const batch of batches) {
+                for (const track of batch.tracks || []) {
+                    if (!seen.has(track.id)) { seen.add(track.id); tracks.push(track); }
+                }
+            }
+            if (tracks.length < 12) {
+                const extra = await api("/api/discover", { section: config.fallback }).catch(() => ({ tracks: [] }));
+                for (const track of extra.tracks || []) {
+                    if (!seen.has(track.id)) { seen.add(track.id); tracks.push(track); }
+                }
+            }
+        }
+        if (!tracks.length) tracks = state.homeTracks.slice();
+        tracks = tracks.filter(x => !x.external);
+        if (!tracks.length) { hint.textContent = t("radio.empty"); return; }
+        playFromList(shuffled(tracks), 0, "radio");
+    } catch (error) {
+        hint.textContent = error.message || t("radio.empty");
+    } finally {
+        button.removeAttribute("aria-busy");
+    }
+}
+
 const MOOD_HUES = { chill: 190, party: 320, sad: 230, love: 345, workout: 18, focus: 150, pop: 285, rock: 5, hiphop: 45, electronic: 200, classical: 40, folk: 100, jazz: 260, rnb: 330 };
 
 async function loadMoods() {
@@ -800,6 +957,11 @@ async function loadMoods() {
         chip.addEventListener("click", handler);
         row.append(chip);
     };
+    const suggested = currentRadioMode();
+    for (const [mode, config] of Object.entries(RADIO_MODES)) {
+        add(`${config.icon} ${t(`radio.mode.${mode}`)}`, config.hue, () => startRadioMode(mode));
+        if (mode === suggested) row.lastChild.classList.add("suggested");
+    }
     add(t("mood.top"), 28, () => startRadio("top"));
     add(t("mood.new"), 160, () => startRadio("new"));
     if (!tg?.initData || !state.online) return;
@@ -2831,6 +2993,7 @@ async function boot() {
 
     audio.volume = Number($("volumeControl").value);
     applyLanguage();
+    showNewYear();
     updatePremiumLocks();
     $("netBanner").hidden = state.online;
     $("searchStatus").textContent = t("search.hint");

@@ -246,10 +246,12 @@ test("search matches every word, escapes wildcards, and never leaks stream links
   assert.equal(JSON.stringify(body).includes(BOT_TOKEN), false);
 
   const [call] = db.calls.filter(item => item.kind === "all");
-  assert.equal((call.sql.match(/search_text LIKE/g) || []).length, 2);
-  assert.deepEqual(call.values.slice(0, 2), ["%елка%", "%100\\%\\_дорога%"]);
-  assert.equal(call.values[2], 31);
-  assert.equal(call.values[3], 0);
+  // Первое слово — «елка» + латинские написания, второе — с экранированными % и _.
+  assert.equal(call.values[0], "%елка%");
+  assert.ok(call.values.includes("%elka%"), "латинский вариант слова");
+  assert.ok(call.values.includes("%100\\%\\_дорога%"), "спецсимволы LIKE экранированы");
+  assert.equal(call.values.at(-2), 31);
+  assert.equal(call.values.at(-1), 0);
 });
 
 test("an empty search returns the newest tracks", async () => {

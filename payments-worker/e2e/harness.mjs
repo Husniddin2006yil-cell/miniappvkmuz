@@ -85,13 +85,14 @@ export async function startHarness({ extraEnv = {}, tracks = 3 } = {}) {
 }
 
 // Подставляет Telegram.WebApp в страницу до загрузки скриптов приложения.
-export async function openApp(browser, harness, { user = { id: 777, first_name: "Test", language_code: "ru" }, context: existing, startParam = "", adsStub = false } = {}) {
+export async function openApp(browser, harness, { user = { id: 777, first_name: "Test", language_code: "ru" }, context: existing, startParam = "", adsStub = false, ny = false } = {}) {
   const context = existing || await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: [] });
   harness.trackContext?.(context);
   const initData = await signedInitData(user);
   await context.route("https://telegram.org/**", route => route.fulfill({ contentType: "text/javascript", body: "" }));
-  await context.addInitScript(({ initData, user, origin, startParam, adsStub }) => {
+  await context.addInitScript(({ initData, user, origin, startParam, adsStub, ny }) => {
     window.VKMX_API_URL = origin;
+    window.VKMX_NY = ny;
     window.__popups = [];
     window.__invoices = [];
     window.__links = [];
@@ -106,7 +107,7 @@ export async function openApp(browser, harness, { user = { id: 777, first_name: 
       showPopup(params, cb) { window.__popups.push(params); setTimeout(() => cb && cb("ok"), 0); },
       openInvoice(url, cb) { window.__invoices.push(url); setTimeout(() => cb("cancelled"), 0); },
     } };
-  }, { initData, user, origin: harness.origin, startParam, adsStub });
+  }, { initData, user, origin: harness.origin, startParam, adsStub, ny });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(String(error)));
