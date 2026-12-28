@@ -1363,8 +1363,31 @@ function actionRow(iconName, label, handler, { danger = false, tag = "", disable
 function openUpsellSheet(titleKey, text) {
     const body = el("div");
     body.appendChild(el("div", "sheet-text", text || t("up.text.premium")));
+    body.appendChild(el("div", "up-benefits", t("up.benefits")));
+    // Тарифы прямо в окне: человек хочет функцию именно сейчас, поэтому покупка в один шаг.
+    const packs = state.me?.packs || { 7: { stars: 89 }, 30: { stars: 299 }, 90: { stars: 749 } };
+    const first = state.me?.firstOffer?.[7];
+    const grid = el("div", "pack-grid");
+    for (const [days, labelKey] of [[7, "packs.d7"], [30, "packs.d30"], [90, "packs.d90"]]) {
+        const price = days === 7 && first ? first : packs[days]?.stars;
+        if (!price) continue;
+        const cell = el("div", "pack");
+        cell.append(el("div", "pack-days", t(labelKey)));
+        const buy = el("button", "buy-btn", days === 7 && first ? t("packs.first", { stars: price }) : t("packs.buy", { stars: price }));
+        buy.type = "button";
+        buy.dataset.days = String(days);
+        buy.dataset.price = String(price);
+        buy.addEventListener("click", () => {
+            closeSheet();
+            if (days === 30) buyPlan("premium", price, buy);
+            else buyPack(buy);
+        });
+        cell.append(buy);
+        grid.append(cell);
+    }
+    if (grid.children.length) body.appendChild(grid);
     const actions = el("div", "sheet-actions");
-    const go = el("button", "primary-btn", t("up.btn"));
+    const go = el("button", "ghost-btn", t("up.btn"));
     go.type = "button";
     go.addEventListener("click", () => {
         closeSheet();

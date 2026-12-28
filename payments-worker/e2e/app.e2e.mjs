@@ -172,7 +172,7 @@ await scenario("бесплатный пользователь: платные ф
     await page.click('.fx-btn[data-fx="maxbass"]');
     await page.waitForSelector("#sheet.open");
     assert.equal(await page.getAttribute('.fx-btn[data-fx="maxbass"]', "aria-pressed"), "false");
-    await page.click("#sheetBody .ghost-btn");
+    await page.click("#sheetBody .sheet-actions .ghost-btn:last-child");
     await page.click('.fx-btn[data-fx="s8d"]');
     assert.equal(await page.getAttribute('.fx-btn[data-fx="s8d"]', "aria-pressed"), "true");
     await shot(page, "08-effects");
@@ -585,6 +585,21 @@ await scenario("Новогодняя заставка: при каждом вх�
     await again.page.waitForSelector("#nyIntro:not([hidden])");
     await again.page.click("#nySkip");
     await again.page.waitForSelector("#nyIntro", { state: "hidden", timeout: 4000 });
+  } finally { await h.close(); }
+});
+
+await scenario("Окно Premium: тарифы с ценами прямо в окне, покупка открывает счёт", async () => {
+  const h = await startHarness({ tracks: 3 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    await page.evaluate(() => openUpsellSheet("up.title.premium", "test"));
+    await page.waitForSelector(".sheet .pack-grid .buy-btn");
+    const labels = await page.evaluate(() => [...document.querySelectorAll(".sheet .pack-grid .buy-btn")].map(x => x.textContent));
+    assert.equal(labels.length, 3, labels.join("|"));
+    assert.ok(labels.every(x => /⭐\d+/.test(x)), labels.join("|"));
+    assert.match(await page.textContent(".sheet .up-benefits"), /Без рекламы/);
+    await shot(page, "33-upsell-with-plans");
   } finally { await h.close(); }
 });
 

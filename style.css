@@ -2322,3 +2322,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
     .ny-intro * { animation: none !important; }
 }
+
+.up-benefits { margin: 10px 0 4px; font-size: 13px; line-height: 1.7; font-weight: 700; color: var(--muted, #b8b4d8); }
+.sheet-body .pack-grid, .sheet .pack-grid { margin: 12px 0 6px; }

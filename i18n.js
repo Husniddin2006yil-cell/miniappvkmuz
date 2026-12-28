@@ -258,6 +258,7 @@ VKMUSICX — ПЕРЕВОДЫ (ru / en / uz)
             "up.title.premium": "Функция PREMIUM",
             "up.text.premium": "Эта возможность входит в тариф PREMIUM.",
             "up.btn": "Смотреть тарифы",
+            "up.benefits": "✔ Без рекламы   ✔ Скачивание офлайн   ✔ «Играть следом»   ✔ 8D и бас",
             "up.later": "Позже",
 
             "features.title": "Возможности VKMUSICX",
@@ -637,6 +638,7 @@ VKMUSICX — ПЕРЕВОДЫ (ru / en / uz)
             "up.title.premium": "PREMIUM feature",
             "up.text.premium": "This feature is included in the PREMIUM plan.",
             "up.btn": "See plans",
+            "up.benefits": "✔ No ads   ✔ Offline downloads   ✔ “Play next”   ✔ 8D and bass",
             "up.later": "Later",
 
             "features.title": "VKMUSICX features",
@@ -1016,6 +1018,7 @@ VKMUSICX — ПЕРЕВОДЫ (ru / en / uz)
             "up.title.premium": "PREMIUM funksiyasi",
             "up.text.premium": "Bu imkoniyat PREMIUM tarifiga kiradi.",
             "up.btn": "Tariflarni ko'rish",
+            "up.benefits": "✔ Reklamasiz   ✔ Oflayn yuklab olish   ✔ «Keyingisi»   ✔ 8D va bass",
             "up.later": "Keyinroq",
 
             "features.title": "VKMUSICX imkoniyatlari",
