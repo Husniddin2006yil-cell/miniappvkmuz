@@ -285,13 +285,13 @@ await scenario("ссылка t.me/bot/app?startapp=t2 открывает име�
   } finally { await h.close(); }
 });
 
-await scenario("обложка по умолчанию: у треков без картинки единый рисунок", async () => {
+await scenario("обложка по умолчанию: у треков без картинки цветной рисунок", async () => {
   const h = await startHarness();
   try {
     const { page } = await openApp(browser, h);
     await page.waitForSelector("#homeList .track-row");
     const bg = await page.evaluate(() => getComputedStyle(document.querySelector("#homeList .track-cover")).backgroundImage);
-    assert.match(bg, /data:image\/svg\+xml/);
+    assert.match(bg, /linear-gradient|data:image\/svg\+xml/);
     await shot(page, "20-default-cover");
   } finally { await h.close(); }
 });
@@ -543,6 +543,45 @@ await scenario("Bir oila: бренд, радио одной кнопкой иг�
     await page.waitForFunction(() => !document.getElementById("nowPlaying").hidden, null, { timeout: 4000 }).catch(() => {});
     assert.ok(await page.evaluate(() => getComputedStyle(document.getElementById("nowPlaying")).getPropertyValue("--np-c1").trim().length > 0));
     await shot(page, "29-bir-oila-player");
+  } finally { await h.close(); }
+});
+
+await scenario("Радио-режимы: Утро/В дорогу/Вечер есть, один подсвечен по времени, нажатие запускает музыку", async () => {
+  const h = await startHarness({ tracks: 6 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    await page.waitForSelector("#moodRow .mood");
+    const labels = await page.evaluate(() => [...document.querySelectorAll("#moodRow .mood")].map(x => x.textContent));
+    assert.ok(labels.some(x => /Утро/.test(x)) && labels.some(x => /В дорогу/.test(x)) && labels.some(x => /Вечер/.test(x)), labels.join("|"));
+    assert.equal(await page.evaluate(() => document.querySelectorAll("#moodRow .mood.suggested").length), 1);
+    await page.evaluate(() => [...document.querySelectorAll("#moodRow .mood")].find(x => /В дорогу/.test(x.textContent)).click());
+    await page.waitForFunction(() => !document.getElementById("audioPlayer").paused, null, { timeout: 8000 });
+    await page.waitForSelector("#radioBtn.is-playing");
+  } finally { await h.close(); }
+});
+
+await scenario("Новогодняя заставка: показывается, музыка запускается кнопкой, «без музыки» закрывает, по умолчанию выключена вне сезона", async () => {
+  const h = await startHarness({ tracks: 3 });
+  try {
+    const off = await openApp(browser, h);
+    await off.page.waitForSelector("#homeList .track-row");
+    assert.equal(await off.page.isVisible("#nyIntro"), false);
+
+    const { page } = await openApp(browser, h, { ny: true });
+    await page.waitForSelector("#nyIntro:not([hidden])");
+    assert.match(await page.textContent("#nyTitle"), /С Новым годом/);
+    assert.match(await page.textContent("#nyYear"), /^20\d\d$/);
+    await shot(page, "32-new-year");
+    if (!/Войти →/.test(await page.textContent("#nyGo"))) await page.click("#nyGo");
+    await page.waitForFunction(() => /Войти →/.test(document.getElementById("nyGo").textContent));
+    await page.click("#nyGo");
+    await page.waitForSelector("#nyIntro", { state: "hidden", timeout: 4000 });
+
+    const second = await openApp(browser, h, { ny: true });
+    await second.page.waitForSelector("#nyIntro:not([hidden])");
+    await second.page.click("#nySkip");
+    await second.page.waitForSelector("#nyIntro", { state: "hidden", timeout: 4000 });
   } finally { await h.close(); }
 });
 

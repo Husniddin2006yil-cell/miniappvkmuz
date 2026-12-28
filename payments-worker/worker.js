@@ -5,6 +5,7 @@ import { searchCcMixter } from "./ccmixter.js";
 import { searchYouTube, YouTubeError } from "./youtube.js";
 import { createDiscover, parseTags } from "./discover.js";
 import { fetchAudiusStream, isAudiusPageUrl, isAudiusStreamUrl, searchAudius } from "./audius.js";
+import { queryVariants } from "./translit.js";
 import { findCoverUrl, isAllowedCoverUrl } from "./covers.js";
 
 const PLANS = {
@@ -482,8 +483,12 @@ async function searchTracks(env, rawQuery, limit = SEARCH_LIMIT, offset = 0) {
     result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE hidden = 0 ORDER BY added_at DESC, id DESC LIMIT ? OFFSET ?`)
       .bind(limit, offset).all();
   } else {
-    const where = words.map(() => "search_text LIKE ? ESCAPE '\\'").join(" AND ");
-    const patterns = words.map(word => `%${word.replace(/[\\%_]/g, match => `\\${match}`)}%`);
+    // Каждое слово ищем в нескольких написаниях (кириллица ↔ латиница), слова между собой — через AND.
+    const groups = words.map(word => queryVariants(word).map(variant => `%${variant.replace(/[\\%_]/g, match => `\\${match}`)}%`));
+    const where = groups.map(group => group.length === 1
+      ? "search_text LIKE ? ESCAPE '\\'"
+      : `(${group.map(() => "search_text LIKE ? ESCAPE '\\'").join(" OR ")})`).join(" AND ");
+    const patterns = groups.flat();
     result = await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE hidden = 0 AND ${where} ORDER BY added_at DESC, id DESC LIMIT ? OFFSET ?`)
       .bind(...patterns, limit, offset).all();
   }
