@@ -22,31 +22,28 @@
 
 <div class="ny-intro" id="nyIntro" role="dialog" aria-modal="true" hidden>
     <div class="ny-snow" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <svg class="ny-scene" viewBox="0 0 300 330" aria-hidden="true">
-        <defs>
-            <linearGradient id="nyTree" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3ddc84"/><stop offset="1" stop-color="#0b7a4b"/></linearGradient>
-            <radialGradient id="nyMoon" cx="0.4" cy="0.4" r="0.7"><stop offset="0" stop-color="#fff8d6"/><stop offset="1" stop-color="#ffd86b"/></radialGradient>
-        </defs>
-        <circle cx="236" cy="52" r="26" fill="url(#nyMoon)"/>
-        <rect x="140" y="268" width="20" height="26" rx="3" fill="#8a5a2b"/>
-        <path d="M150 128 L96 206 H204 Z" fill="url(#nyTree)"/>
-        <path d="M150 92 L84 178 H216 Z" fill="url(#nyTree)" opacity="0.96"/>
-        <path d="M150 168 L70 272 H230 Z" fill="url(#nyTree)"/>
-        <path d="M150 56 l7 15 17 2 -12 12 3 17 -15 -8 -15 8 3 -17 -12 -12 17 -2z" fill="#ffd23f" class="ny-star"/>
-        <g class="ny-lights">
-            <circle cx="138" cy="112" r="5" fill="#ff4d6d"/><circle cx="163" cy="130" r="5" fill="#4dc3ff"/><circle cx="124" cy="152" r="5" fill="#ffd23f"/>
-            <circle cx="172" cy="162" r="5" fill="#ff4d6d"/><circle cx="108" cy="196" r="5" fill="#b86bff"/><circle cx="148" cy="190" r="5" fill="#4dc3ff"/>
-            <circle cx="190" cy="204" r="5" fill="#ffd23f"/><circle cx="96" cy="244" r="5" fill="#ff4d6d"/><circle cx="140" cy="236" r="5" fill="#ffd23f"/>
-            <circle cx="186" cy="248" r="5" fill="#4dc3ff"/><circle cx="214" cy="262" r="5" fill="#b86bff"/><circle cx="118" cy="268" r="5" fill="#4dc3ff"/>
-        </g>
-        <g><rect x="62" y="286" width="44" height="34" rx="4" fill="#ff4d6d"/><rect x="80" y="286" width="8" height="34" fill="#ffd23f"/>
-        <rect x="196" y="292" width="40" height="28" rx="4" fill="#4dc3ff"/><rect x="212" y="292" width="8" height="28" fill="#fff"/>
-        <rect x="112" y="300" width="34" height="20" rx="4" fill="#b86bff"/></g>
-    </svg>
+    <div class="ny-stage">
+        <svg class="ny-scene" viewBox="0 0 300 330" aria-hidden="true">
+            <defs>
+                <linearGradient id="nyTree" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3ddc84"/><stop offset="1" stop-color="#0b7a4b"/></linearGradient>
+                <radialGradient id="nyMoon" cx="0.4" cy="0.4" r="0.7"><stop offset="0" stop-color="#fff8d6"/><stop offset="1" stop-color="#ffd86b"/></radialGradient>
+            </defs>
+            <circle class="ny-moon" cx="244" cy="50" r="24" fill="url(#nyMoon)"/>
+            <rect class="ny-trunk" x="140" y="250" width="20" height="30" rx="3" fill="#8a5a2b"/>
+            <path class="ny-tier t3" d="M150 150 L76 252 H224 Z" fill="url(#nyTree)"/>
+            <path class="ny-tier t2" d="M150 102 L92 184 H208 Z" fill="url(#nyTree)"/>
+            <path class="ny-tier t1" d="M150 66 L108 140 H192 Z" fill="url(#nyTree)"/>
+            <g class="ny-lights"><circle cx="140" cy="108" r="5" fill="#ff4d6d"/><circle cx="160" cy="122" r="5" fill="#4dc3ff"/><circle cx="128" cy="150" r="5" fill="#ffd23f"/><circle cx="170" cy="156" r="5" fill="#ff4d6d"/><circle cx="150" cy="134" r="5" fill="#b86bff"/><circle cx="118" cy="200" r="5" fill="#b86bff"/><circle cx="150" cy="190" r="5" fill="#4dc3ff"/><circle cx="184" cy="206" r="5" fill="#ffd23f"/><circle cx="100" cy="238" r="5" fill="#ff4d6d"/><circle cx="140" cy="228" r="5" fill="#ffd23f"/><circle cx="182" cy="238" r="5" fill="#4dc3ff"/><circle cx="208" cy="244" r="5" fill="#b86bff"/></g>
+            <path class="ny-star" d="M150 36 l8 17 18 2 -13 13 3 18 -16 -9 -16 9 3 -18 -13 -13 18 -2z" fill="#ffd23f"/>
+            <g class="ny-gifts"><rect class="g1" x="62" y="288" width="44" height="32" rx="4" fill="#ff4d6d"/><rect class="g1" x="80" y="288" width="8" height="32" fill="#ffd23f"/>
+            <rect class="g2" x="196" y="294" width="40" height="26" rx="4" fill="#4dc3ff"/><rect class="g2" x="212" y="294" width="8" height="26" fill="#fff"/>
+            <rect class="g3" x="114" y="302" width="34" height="18" rx="4" fill="#b86bff"/></g>
+        </svg>
+        <div class="ny-sparks" aria-hidden="true"><i style="--a:0deg;--d:70px"></i><i style="--a:30deg;--d:92px"></i><i style="--a:60deg;--d:114px"></i><i style="--a:90deg;--d:70px"></i><i style="--a:120deg;--d:92px"></i><i style="--a:150deg;--d:114px"></i><i style="--a:180deg;--d:70px"></i><i style="--a:210deg;--d:92px"></i><i style="--a:240deg;--d:114px"></i><i style="--a:270deg;--d:70px"></i><i style="--a:300deg;--d:92px"></i><i style="--a:330deg;--d:114px"></i></div>
+    </div>
     <h1 class="ny-title" id="nyTitle"></h1>
     <div class="ny-year" id="nyYear"></div>
     <p class="ny-sub" data-i18n="ny.sub"></p>
-    <button class="primary-btn ny-go" id="nyGo" type="button"></button>
     <button class="ny-skip" id="nySkip" type="button" data-i18n="ny.skip"></button>
 </div>
 

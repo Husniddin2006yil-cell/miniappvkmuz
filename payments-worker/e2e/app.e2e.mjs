@@ -561,27 +561,30 @@ await scenario("Радио-режимы: Утро/В дорогу/Вечер е�
   } finally { await h.close(); }
 });
 
-await scenario("Новогодняя заставка: показывается, музыка запускается кнопкой, «без музыки» закрывает, по умолчанию выключена вне сезона", async () => {
+await scenario("Новогодняя заставка: при каждом входе, без кнопок собирается ёлка, сама закрывается, «пропустить» работает, вне сезона выключена", async () => {
   const h = await startHarness({ tracks: 3 });
   try {
     const off = await openApp(browser, h);
     await off.page.waitForSelector("#homeList .track-row");
     assert.equal(await off.page.isVisible("#nyIntro"), false);
 
-    const { page } = await openApp(browser, h, { ny: true });
-    await page.waitForSelector("#nyIntro:not([hidden])");
-    assert.match(await page.textContent("#nyTitle"), /С Новым годом/);
-    assert.match(await page.textContent("#nyYear"), /^20\d\d$/);
-    await shot(page, "32-new-year");
-    if (!/Войти →/.test(await page.textContent("#nyGo"))) await page.click("#nyGo");
-    await page.waitForFunction(() => /Войти →/.test(document.getElementById("nyGo").textContent));
-    await page.click("#nyGo");
-    await page.waitForSelector("#nyIntro", { state: "hidden", timeout: 4000 });
+    const first = await openApp(browser, h, { ny: true });
+    await first.page.waitForSelector("#nyIntro:not([hidden])");
+    assert.match(await first.page.textContent("#nyTitle"), /С Новым годом/);
+    assert.match(await first.page.textContent("#nyYear"), /^20\d\d$/);
+    await first.page.waitForTimeout(700);
+    await shot(first.page, "32a-new-year-0.7s");
+    await first.page.waitForTimeout(1300);
+    await shot(first.page, "32b-new-year-2s");
+    await first.page.waitForTimeout(1500);
+    await shot(first.page, "32c-new-year-3.5s");
+    await first.page.waitForSelector("#nyIntro", { state: "hidden", timeout: 7000 });
 
-    const second = await openApp(browser, h, { ny: true });
-    await second.page.waitForSelector("#nyIntro:not([hidden])");
-    await second.page.click("#nySkip");
-    await second.page.waitForSelector("#nyIntro", { state: "hidden", timeout: 4000 });
+    // Каждый вход — снова заставка (раньше показывалась раз в день).
+    const again = await openApp(browser, h, { ny: true });
+    await again.page.waitForSelector("#nyIntro:not([hidden])");
+    await again.page.click("#nySkip");
+    await again.page.waitForSelector("#nyIntro", { state: "hidden", timeout: 4000 });
   } finally { await h.close(); }
 });
 
