@@ -177,7 +177,7 @@ function nyBell(ctx, out, midi, when, length) {
     }
 }
 
-const nyRenderButton = () => { $("nyGo").textContent = t(nyPlaying ? "ny.enter" : "ny.music"); };
+const NY_TOTAL_MS = 5600;
 
 function nyStartMusic() {
     if (nyPlaying) return;
@@ -185,20 +185,32 @@ function nyStartMusic() {
     if (!Ctx) return;
     try {
         nyCtx = nyCtx && nyCtx.state !== "closed" ? nyCtx : new Ctx();
-        nyCtx.resume?.();
         nyMaster = nyCtx.createGain();
         nyMaster.gain.value = 0.9;
         nyMaster.connect(nyCtx.destination);
-        let at = nyCtx.currentTime + 0.15;
+        let at = nyCtx.currentTime + 0.1;
         for (const [midi, beats] of NY_MELODY) {
             nyBell(nyCtx, nyMaster, midi, at, beats);
             nyBell(nyCtx, nyMaster, midi - 12, at, beats);
             at += beats * NY_BEAT;
         }
         nyPlaying = true;
-        nyRenderButton();
-        nyTimer = setTimeout(closeNewYear, (at - nyCtx.currentTime) * 1000 + 1200);
-    } catch { /* звук недоступен — остаётся картинка */ }
+    } catch { /* звук недоступен — остаётся анимация */ }
+}
+
+// Пытаемся включить звук сразу; если WebView не разрешает — первое же касание экрана запускает мелодию.
+function nyTryAutoplay() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try { nyCtx = new Ctx(); } catch { return; }
+    const start = () => { if (nyCtx && nyCtx.state === "running") nyStartMusic(); };
+    nyCtx.resume?.().then(start).catch(() => {});
+    start();
+    const gesture = () => {
+        for (const name of ["pointerdown", "touchstart", "keydown"]) document.removeEventListener(name, gesture, true);
+        if (!nyPlaying && !$("nyIntro").hidden && nyCtx) nyCtx.resume?.().then(start).catch(() => {});
+    };
+    for (const name of ["pointerdown", "touchstart", "keydown"]) document.addEventListener(name, gesture, true);
 }
 
 function closeNewYear() {
@@ -207,37 +219,26 @@ function closeNewYear() {
     if (!box || box.hidden) return;
     try {
         if (nyMaster && nyCtx) {
-            nyMaster.gain.setTargetAtTime(0.0001, nyCtx.currentTime, 0.15);
+            nyMaster.gain.setTargetAtTime(0.0001, nyCtx.currentTime, 0.2);
             const ctx = nyCtx;
-            setTimeout(() => ctx.close?.().catch(() => {}), 800);
+            setTimeout(() => ctx.close?.().catch(() => {}), 1000);
         }
     } catch { /* ignore */ }
     nyPlaying = false;
     box.classList.add("leaving");
-    setTimeout(() => { box.hidden = true; box.classList.remove("leaving"); }, 450);
+    setTimeout(() => { box.hidden = true; box.classList.remove("leaving"); }, 550);
 }
 
 function showNewYear() {
     const box = $("nyIntro");
     if (!box || !nyActive()) return;
-    const today = new Date().toDateString();
-    if (!nyForced() && store.get("vkmx.ny") === today) return;
-    store.set("vkmx.ny", today);
     const now = new Date();
     $("nyTitle").textContent = t("ny.title");
     $("nyYear").textContent = String(now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear());
     box.hidden = false;
-    nyRenderButton();
-    $("nyGo").addEventListener("click", () => { if (nyPlaying) closeNewYear(); else nyStartMusic(); });
     $("nySkip").addEventListener("click", closeNewYear);
-    // Некоторые WebView разрешают звук сразу; если нет — ждём нажатия кнопки.
-    try {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (Ctx) {
-            nyCtx = new Ctx();
-            if (nyCtx.state === "running") nyStartMusic();
-        }
-    } catch { /* ignore */ }
+    nyTryAutoplay();
+    nyTimer = setTimeout(closeNewYear, NY_TOTAL_MS);
 }
 
 // ---------------------------------------------------------------------------
