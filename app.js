@@ -2457,8 +2457,10 @@ if ("mediaSession" in navigator) {
         seekto: details => {
             if (details.seekTime !== undefined) audio.currentTime = details.seekTime;
         },
-        seekbackward: () => { audio.currentTime = Math.max(0, audio.currentTime - 10); },
-        seekforward: () => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 10); }
+        // Намеренно null: если зарегистрированы «±10 секунд», iOS показывает их на экране блокировки
+        // вместо кнопок «предыдущий / следующий трек». Перемотка остаётся через ползунок (seekto).
+        seekbackward: null,
+        seekforward: null
     };
     for (const [action, handler] of Object.entries(handlers)) {
         try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* не поддерживается */ }
