@@ -2422,6 +2422,7 @@ $("audioFile").addEventListener("change", event => {
 
 function updateMediaSession() {
     if (!("mediaSession" in navigator) || !state.current) return;
+    registerMediaHandlers();
     const track = state.current;
     const artwork = track.coverUrl && state.online
         ? [{ src: track.coverUrl, sizes: "512x512" }]
@@ -2448,17 +2449,19 @@ function syncPositionState() {
     } catch { /* не критично */ }
 }
 
-if ("mediaSession" in navigator) {
+// iOS решает, какие кнопки показать на экране блокировки (⏮⏭ или «±10 секунд»), в момент смены трека/метаданных,
+// поэтому обработчики регистрируем заново при каждой смене трека и при запуске воспроизведения.
+function registerMediaHandlers() {
+    if (!("mediaSession" in navigator)) return;
     const handlers = {
         play: () => audio.play().catch(() => {}),
         pause: () => audio.pause(),
-        previoustrack: prevTrack,
+        previoustrack: () => prevTrack(),
         nexttrack: () => nextTrack(false),
         seekto: details => {
             if (details.seekTime !== undefined) audio.currentTime = details.seekTime;
         },
-        // Намеренно null: если зарегистрированы «±10 секунд», iOS показывает их на экране блокировки
-        // вместо кнопок «предыдущий / следующий трек». Перемотка остаётся через ползунок (seekto).
+        // Намеренно null: «±10 секунд» вытесняют кнопки предыдущий/следующий трек. Перемотка — ползунком (seekto).
         seekbackward: null,
         seekforward: null
     };
@@ -2466,6 +2469,9 @@ if ("mediaSession" in navigator) {
         try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* не поддерживается */ }
     }
 }
+
+registerMediaHandlers();
+audio.addEventListener("play", registerMediaHandlers);
 
 // ---------------------------------------------------------------------------
 // Оплата Telegram Stars
