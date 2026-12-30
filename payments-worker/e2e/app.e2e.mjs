@@ -281,7 +281,7 @@ await scenario("ссылка t.me/bot/app?startapp=t2 открывает име�
     await page.click("#npShare");
     const links = await page.evaluate(() => window.__links);
     assert.equal(links.length, 1);
-    assert.ok(decodeURIComponent(links[0]).includes("https://t.me/VkMuzicXbot/VkMuzicX?startapp=t2"), links[0]);
+    assert.ok(decodeURIComponent(links[0]).includes("https://t.me/VkMuzicXbot?startapp=t2"), links[0]);
   } finally { await h.close(); }
 });
 
