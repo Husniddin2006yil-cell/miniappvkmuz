@@ -61,6 +61,7 @@
         <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z"/></symbol>
         <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
         <symbol id="i-library" viewBox="0 0 24 24"><path d="M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 5h-3v5.5c0 1.38-1.12 2.5-2.5 2.5S10 13.88 10 12.5s1.12-2.5 2.5-2.5c.57 0 1.08.19 1.5.51V5h4v2zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6z"/></symbol>
+        <symbol id="i-family" viewBox="0 0 24 24"><circle cx="8.5" cy="9" r="4.2"/><circle cx="15.5" cy="9" r="4.2" opacity=".75"/><circle cx="12" cy="15.2" r="4.2" opacity=".9"/></symbol>
         <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></symbol>
         <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.2-9.3C1.7 8 3.6 5 6.7 5c1.9 0 3.4 1 5.3 3 1.9-2 3.4-3 5.3-3 3.1 0 5 3 3.9 6.2-1.7 4.7-9.2 9.3-9.2 9.3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
         <symbol id="i-heart-fill" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.2-9.3C1.7 8 3.6 5 6.7 5c1.9 0 3.4 1 5.3 3 1.9-2 3.4-3 5.3-3 3.1 0 5 3 3.9 6.2-1.7 4.7-9.2 9.3-9.2 9.3z"/></symbol>
@@ -316,6 +317,10 @@
                 <h2 data-i18n="admin.title"></h2>
                 <div class="admin-stats" id="adminStats"></div>
             </div>
+            <div class="block growth-card" id="adminTrendsCard">
+                <h2 data-i18n="admin.trends.title"></h2>
+                <div id="adminTrends"></div>
+            </div>
             <div class="block growth-card">
                 <h2 data-i18n="admin.ads.title"></h2>
                 <div class="admin-form">
@@ -352,6 +357,33 @@
                 <h2 data-i18n="admin.pay.title"></h2>
                 <div id="adminPayments"></div>
             </div>
+        </section>
+
+        <section class="view" id="view-family" data-view="family">
+            <h1 class="view-title" data-i18n="family.title"></h1>
+            <p class="growth-text" data-i18n="family.sub"></p>
+            <section class="block growth-card" id="streakCard">
+                <h2 data-i18n="streak.title"></h2>
+                <div class="streak-count" id="streakCount"></div>
+                <div class="streak-dots" id="streakDots"></div>
+                <p class="growth-text" id="streakHint"></p>
+                <button class="primary-btn small" id="streakClaim" type="button" hidden></button>
+            </section>
+            <section class="block growth-card">
+                <h2 data-i18n="family.invite.title"></h2>
+                <p class="growth-text" id="familyInviteText"></p>
+                <input class="ref-link" id="familyLink" type="text" readonly>
+                <div class="growth-row">
+                    <button class="primary-btn small" id="familyShare" type="button" data-i18n="ref.share"></button>
+                    <button class="ghost-btn small" id="familyCopy" type="button" data-i18n="ref.copy"></button>
+                </div>
+                <div class="growth-count" id="familyStats"></div>
+            </section>
+            <section class="block growth-card">
+                <h2 data-i18n="family.gift.title"></h2>
+                <p class="growth-text" data-i18n="family.gift.text"></p>
+                <button class="ghost-btn small" type="button" data-go="premium" data-i18n="up.btn"></button>
+            </section>
         </section>
 
         <section class="view" id="view-premium" data-view="premium">
@@ -499,6 +531,7 @@
     <button class="nav-btn active" type="button" data-go="home"><svg class="ico"><use href="#i-home"/></svg><span data-i18n="nav.home"></span></button>
     <button class="nav-btn" type="button" data-go="search"><svg class="ico"><use href="#i-search"/></svg><span data-i18n="nav.search"></span></button>
     <button class="nav-btn" type="button" data-go="library"><svg class="ico"><use href="#i-library"/></svg><span data-i18n="nav.library"></span></button>
+    <button class="nav-btn" type="button" data-go="family"><svg class="ico"><use href="#i-family"/></svg><span data-i18n="nav.family"></span></button>
     <button class="nav-btn" type="button" data-go="premium"><svg class="ico"><use href="#i-star"/></svg><span data-i18n="nav.premium"></span></button>
 </nav>
 

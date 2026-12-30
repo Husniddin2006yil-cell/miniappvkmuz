@@ -258,3 +258,24 @@ CREATE TABLE IF NOT EXISTS track_tags (
   PRIMARY KEY (track_id, tag)
 );
 CREATE INDEX IF NOT EXISTS idx_track_tags_tag ON track_tags (tag);
+
+CREATE TABLE IF NOT EXISTS user_activity (
+  day INTEGER NOT NULL,
+  tg_user_id TEXT NOT NULL,
+  PRIMARY KEY (day, tg_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_activity_user ON user_activity (tg_user_id, day);
+
+CREATE TABLE IF NOT EXISTS event_counts (
+  day INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, name)
+);
+
+CREATE TABLE IF NOT EXISTS missed_queries (
+  day INTEGER NOT NULL,
+  query TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, query)
+);

@@ -437,13 +437,19 @@ function renderProfile() {
 // Навигация
 // ---------------------------------------------------------------------------
 
+function track(event, extra = {}) {
+    if (!state.online || !tg?.initData) return;
+    api("/api/track", { event, ...extra }).catch(() => {});
+}
+
 function showView(name) {
     state.view = name;
     for (const view of $$(".view")) view.classList.toggle("active", view.dataset.view === name);
     for (const button of $$(".nav-btn")) button.classList.toggle("active", button.dataset.go === name);
     window.scrollTo({ top: 0 });
     if (name === "library") refreshLibrary();
-    if (name === "premium") { loadMe(); loadGrowth(); }
+    if (name === "premium") { loadMe(); loadGrowth(); track("premium_view"); }
+    if (name === "family") { loadFamily(); track("family_view"); }
     if (name === "home") { loadHome(); loadAdBanner(); }
     if (name === "admin") loadAdmin();
 }
@@ -1125,6 +1131,7 @@ async function runSearch(query) {
         status.textContent = state.searchTracks.length ? "" : t("search.none");
         renderTracks(list, state.searchTracks, { context: "search" });
         renderRequestBox(state.searchTracks.length === 0);
+        if (!state.searchTracks.length) track("search_miss", { query: clean });
     } catch (error) {
         if (seq !== searchSeq) return;
         list.replaceChildren();
@@ -1361,6 +1368,7 @@ function actionRow(iconName, label, handler, { danger = false, tag = "", disable
 }
 
 function openUpsellSheet(titleKey, text) {
+    track("premium_sheet");
     const body = el("div");
     body.appendChild(el("div", "sheet-text", text || t("up.text.premium")));
     body.appendChild(el("div", "up-benefits", t("up.benefits")));
@@ -2500,6 +2508,7 @@ async function confirmPlanPurchase(planName, price) {
 }
 
 async function buyPlan(planName, price, button) {
+    track("premium_plan_click");
     if (!tg?.initData || typeof tg.openInvoice !== "function") {
         showMessage(t("pay.opentg.title"), t("pay.opentg.text"));
         return;
@@ -2646,8 +2655,55 @@ async function loadReferral() {
     } catch { /* не критично */ }
 }
 
-$("refShare").addEventListener("click", () => openTelegramShare(refLink(), t("ref.text")));
+$("refShare").addEventListener("click", () => { track("invite_share"); openTelegramShare(refLink(), t("ref.text")); });
 $("refCopy").addEventListener("click", () => copyText(refLink()));
+
+// ---------------------------------------------------------------------------
+// Вкладка «Семья»: серия дней, приглашение друзей
+// ---------------------------------------------------------------------------
+
+let streakBusy = false;
+
+function renderStreak(streak) {
+    const filled = streak.current === 0 ? 0 : (streak.current % streak.goal === 0 ? streak.goal : streak.current % streak.goal);
+    $("streakCount").textContent = t("streak.days", { n: streak.current });
+    const dots = $("streakDots");
+    dots.replaceChildren();
+    for (let i = 1; i <= streak.goal; i++) dots.append(el("span", `streak-dot${i <= filled ? " on" : ""}`, i === streak.goal ? "🎁" : ""));
+    const left = streak.goal - (streak.current % streak.goal);
+    $("streakHint").textContent = streak.canClaim ? t("streak.ready", { days: streak.rewardDays }) : t("streak.hint", { left: streak.current === 0 ? streak.goal : left, days: streak.rewardDays });
+    const button = $("streakClaim");
+    button.hidden = !streak.canClaim;
+    button.textContent = t("streak.claim", { days: streak.rewardDays });
+}
+
+async function loadFamily() {
+    $("familyLink").value = refLink();
+    $("familyInviteText").textContent = t("family.invite.text", { days: 15 });
+    if (!state.online || !tg?.initData) return;
+    try {
+        const data = await api("/api/family");
+        renderStreak(data.streak);
+        $("familyInviteText").textContent = t("family.invite.text", { days: data.referral.rewardDays });
+        $("familyStats").textContent = t("ref.stats", { n: data.referral.invited, p: data.referral.pending, d: data.referral.rewardedDays });
+    } catch { /* не критично */ }
+}
+
+$("streakClaim").addEventListener("click", async () => {
+    if (streakBusy) return;
+    streakBusy = true;
+    try {
+        const result = await api("/api/streak/claim");
+        if (result.granted) { haptic("medium"); toast(t("streak.toast", { days: result.days })); loadMe(); }
+        renderStreak(result);
+    } catch (error) {
+        toast(error.message);
+    } finally {
+        streakBusy = false;
+    }
+});
+$("familyShare").addEventListener("click", () => { track("invite_share"); openTelegramShare(refLink(), t("ref.text")); });
+$("familyCopy").addEventListener("click", () => copyText(refLink()));
 
 // Учёт времени прослушивания (для статистики): отправляем пачками и при паузе/смене трека.
 let listenPending = 0;
@@ -2826,6 +2882,7 @@ function renderPackPrices() {
 }
 
 async function buyPack(button) {
+    track("premium_plan_click");
     if (!tg?.initData || typeof tg.openInvoice !== "function") {
         showMessage(t("pay.opentg.title"), t("pay.opentg.text"));
         return;
@@ -2889,7 +2946,7 @@ const fmt = n => Number(n || 0).toLocaleString(lang);
 async function loadAdmin() {
     if (!state.me?.isAdmin || !state.online) return;
     try {
-        const [s, premium, ads, requests, payments] = await Promise.all([api("/api/admin/stats"), api("/api/admin/premium"), api("/api/admin/ads"), api("/api/admin/requests"), api("/api/admin/payments")]);
+        const [s, premium, ads, requests, payments, trends] = await Promise.all([api("/api/admin/stats"), api("/api/admin/premium"), api("/api/admin/ads"), api("/api/admin/requests"), api("/api/admin/payments"), api("/api/admin/trends")]);
         const box = $("adminStats");
         box.replaceChildren(
             statTile(t("admin.users"), fmt(s.users.total)),
@@ -2907,6 +2964,7 @@ async function loadAdmin() {
             statTile(t("admin.rewarded"), `${fmt(s.rewardedAds.today)} / ${fmt(s.rewardedAds.total)}`),
             statTile(t("admin.inhouse"), `${fmt(s.inhouseAds.impressions)} / ${fmt(s.inhouseAds.clicks)}`)
         );
+        renderAdminTrends(trends);
         renderAdminPremium(premium.users);
         renderAdminRequests(requests.requests);
         renderAdminPayments(payments.payments);
@@ -2914,6 +2972,46 @@ async function loadAdmin() {
     } catch (error) {
         toast(error.message);
     }
+}
+
+function renderAdminTrends(data) {
+    const box = $("adminTrends");
+    box.replaceChildren();
+    const max = Math.max(1, ...data.series.map(x => x.active));
+    const chart = el("div", "trend-chart");
+    for (const point of data.series) {
+        const bar = el("div", "trend-col");
+        const fill = el("div", "trend-bar");
+        fill.style.height = `${Math.max(3, Math.round((point.active / max) * 100))}%`;
+        bar.title = `${point.active} · +${point.fresh}`;
+        bar.append(el("span", "trend-num", String(point.active)), fill);
+        chart.append(bar);
+    }
+    box.append(el("div", "stat-label", t("admin.trends.dau")), chart);
+    const f = data.funnel;
+    const funnel = [
+        [t("admin.funnel.view"), f.premiumView], [t("admin.funnel.sheet"), f.premiumSheet],
+        [t("admin.funnel.click"), f.planClick], [t("admin.funnel.paid"), f.paid],
+        [t("admin.funnel.invite"), f.inviteShare], [t("admin.funnel.family"), f.familyView]
+    ];
+    box.append(el("div", "stat-label trend-gap", t("admin.trends.funnel")));
+    for (const [label, value] of funnel) {
+        const row = el("div", "admin-row");
+        row.append(el("span", "admin-name", label), el("span", "admin-meta", fmt(value)));
+        box.append(row);
+    }
+    const list = (title, items, name, meta) => {
+        box.append(el("div", "stat-label trend-gap", title));
+        if (!items.length) { box.append(el("div", "growth-text", t("admin.none"))); return; }
+        for (const item of items) {
+            const row = el("div", "admin-row");
+            row.append(el("span", "admin-name", name(item)), el("span", "admin-meta", meta(item)));
+            box.append(row);
+        }
+    };
+    list(t("admin.trends.tracks"), data.topTracks, x => `${x.title}${x.performer ? ` — ${x.performer}` : ""}`, x => fmt(x.plays));
+    list(t("admin.trends.artists"), data.topArtists, x => x.name, x => fmt(x.plays));
+    list(t("admin.trends.missed"), data.missed, x => x.query, x => fmt(x.count));
 }
 
 function renderAdminPremium(users) {

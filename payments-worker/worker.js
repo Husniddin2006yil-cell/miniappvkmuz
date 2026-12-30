@@ -6,6 +6,7 @@ import { searchYouTube, YouTubeError } from "./youtube.js";
 import { createDiscover, parseTags } from "./discover.js";
 import { fetchAudiusStream, isAudiusPageUrl, isAudiusStreamUrl, searchAudius } from "./audius.js";
 import { queryVariants } from "./translit.js";
+import { adminTrends, claimStreak, recordActivity, streakInfo, trackEvent } from "./stats.js";
 import { findCoverUrl, isAllowedCoverUrl } from "./covers.js";
 
 const PLANS = {
@@ -1131,6 +1132,7 @@ async function buildMe(env, auth, lang) {
   const limits = limitsFor(env, plan);
   await saveUserLang(env, auth.userId, lang, false).catch(() => {});
   await G.touchUser(env, auth.user).catch(() => {});
+  await recordActivity(env, auth.userId).catch(() => {});
   const [saved, requests, favorites] = await Promise.all([
     env.DB.prepare("SELECT lang FROM user_settings WHERE tg_user_id = ?").bind(auth.userId).first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM music_requests WHERE tg_user_id = ? AND created_at > ?")
@@ -1495,6 +1497,13 @@ async function handleMiniAppApi(request, env, url) {
     case "/api/playlist/shared": return reply(await handlePlaylistShared(env, origin, body, lang));
     case "/api/stats": return reply(await G.userStats(env, origin, auth.userId));
     case "/api/referral": return reply(await G.referralInfo(env, auth.userId));
+    case "/api/track": return reply(await trackEvent(env, auth.userId, body).catch(() => ({ ok: false })));
+    case "/api/family": return reply({ streak: await streakInfo(env, auth.userId), referral: await G.referralInfo(env, auth.userId) });
+    case "/api/streak/claim": {
+      const result = await claimStreak(env, auth.userId, G.grantPremiumDays);
+      return reply({ ...result, bonusUntil: await G.bonusUntil(env, auth.userId) });
+    }
+    case "/api/admin/trends": G.requireAdmin(env, auth.userId, lang); return reply(await adminTrends(env));
     case "/api/ads/status": return reply(await G.adsStatus(env, auth.userId));
     case "/api/ads/start": return reply(await G.adsStart(env, auth.userId, lang));
     case "/api/ads/complete": return reply(await G.adsComplete(env, auth.userId, body.viewId, lang));
@@ -1513,7 +1522,7 @@ async function handleMiniAppApi(request, env, url) {
 const MINI_APP_ROUTES = new Set([
   "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/yt/search", "/api/discover", "/api/admin/tags", "/api/external/play", "/api/tracks", "/api/play", "/api/download",
   "/api/favorites", "/api/playlists", "/api/request", "/api/status", "/api/create-invoice", "/api/cancel",
-  "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral",
+  "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral", "/api/track", "/api/family", "/api/streak/claim", "/api/admin/trends",
   "/api/ads/status", "/api/ads/start", "/api/ads/complete", "/api/ads/feed", "/api/ads/event",
   "/api/admin/stats", "/api/admin/premium", "/api/admin/ads", "/api/admin/track", "/api/admin/grant", "/api/admin/requests", "/api/admin/payments", "/api/recap", "/api/playlist/share", "/api/playlist/shared",
 ]);
