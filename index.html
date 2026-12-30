@@ -20,6 +20,20 @@
 
 <body>
 
+<div class="gift-viewer" id="giftViewer" role="dialog" aria-modal="true" hidden>
+    <div class="gv-card">
+        <div class="gv-stage" id="gvStage"><div class="gv-emoji" id="gvEmoji"></div></div>
+        <div class="gv-name" id="gvName"></div>
+        <div class="gv-from" id="gvFrom"></div>
+        <div class="gv-msg" id="gvMsg"></div>
+        <div class="gv-hint" data-i18n="gift.hint"></div>
+        <div class="gv-pass">
+            <input id="gvUser" type="text" autocomplete="off" autocapitalize="off" data-i18n-placeholder="gift.pass.ph">
+            <button class="primary-btn small" id="gvPass" type="button" data-i18n="gift.pass.go"></button>
+        </div>
+        <button class="ghost-btn small" id="gvClose" type="button" data-i18n="gift.close"></button>
+    </div>
+</div>
 <div class="ny-intro" id="nyIntro" role="dialog" aria-modal="true" hidden>
     <div class="ny-snow" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class="ny-stage">
@@ -379,10 +393,14 @@
                 </div>
                 <div class="growth-count" id="familyStats"></div>
             </section>
-            <section class="block growth-card">
+            <section class="block growth-card" id="giftCard">
                 <h2 data-i18n="family.gift.title"></h2>
                 <p class="growth-text" data-i18n="family.gift.text"></p>
-                <button class="ghost-btn small" type="button" data-go="premium" data-i18n="up.btn"></button>
+                <div class="growth-row">
+                    <button class="primary-btn small" id="giftSend" type="button" data-i18n="gift.send"></button>
+                </div>
+                <h3 class="gift-sub" data-i18n="gift.mine"></h3>
+                <div class="gift-grid" id="giftGrid"></div>
             </section>
         </section>
 
@@ -531,7 +549,7 @@
     <button class="nav-btn active" type="button" data-go="home"><svg class="ico"><use href="#i-home"/></svg><span data-i18n="nav.home"></span></button>
     <button class="nav-btn" type="button" data-go="search"><svg class="ico"><use href="#i-search"/></svg><span data-i18n="nav.search"></span></button>
     <button class="nav-btn" type="button" data-go="library"><svg class="ico"><use href="#i-library"/></svg><span data-i18n="nav.library"></span></button>
-    <button class="nav-btn" type="button" data-go="family"><svg class="ico"><use href="#i-family"/></svg><span data-i18n="nav.family"></span></button>
+    <button class="nav-btn" type="button" data-go="family"><svg class="ico"><use href="#i-family"/></svg><span data-i18n="nav.family"></span><i class="nav-dot" id="familyDot" hidden></i></button>
     <button class="nav-btn" type="button" data-go="premium"><svg class="ico"><use href="#i-star"/></svg><span data-i18n="nav.premium"></span></button>
 </nav>
 

@@ -15,6 +15,7 @@ const migration = read("../migrations/0003_music_v2_compat.sql");
 const adminTools = read("../migrations/0006_admin_tools.sql");
 const coverLookup = read("../migrations/0007_cover_lookup.sql");
 const statsFamily = read("../migrations/0008_stats_family.sql");
+const giftsMig = read("../migrations/0009_gifts.sql");
 const currentSchema = read("../schema.sql");
 
 function rows(db, table, orderBy) {
@@ -48,6 +49,7 @@ test("actual repository 0002 schema upgrades without losing Stars or music data"
   sql.exec(adminTools);
   sql.exec(coverLookup);
   sql.exec(statsFamily);
+  sql.exec(giftsMig);
   sql.exec(currentSchema); // Applying the idempotent base schema afterward must remain safe.
 
   for (const [table, key] of [["orders", "order_id"], ["payments", "charge_id"], ["subscriptions", "tg_user_id"], ["webhook_updates", "update_id"]]) {
