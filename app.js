@@ -375,6 +375,7 @@ function setMe(me) {
     renderRequestBox();
     updatePremiumLocks();
     renderGrowthFromMe();
+    renderFamilyDot();
     if (state.view === "home") renderCleanBanner();
     if (state.view === "library") refreshLibrary();
 }
@@ -449,7 +450,7 @@ function showView(name) {
     window.scrollTo({ top: 0 });
     if (name === "library") refreshLibrary();
     if (name === "premium") { loadMe(); loadGrowth(); track("premium_view"); }
-    if (name === "family") { loadFamily(); track("family_view"); }
+    if (name === "family") { loadFamily(); loadGifts(); track("family_view"); }
     if (name === "home") { loadHome(); loadAdBanner(); }
     if (name === "admin") loadAdmin();
 }
@@ -2688,6 +2689,181 @@ async function loadFamily() {
         $("familyStats").textContent = t("ref.stats", { n: data.referral.invited, p: data.referral.pending, d: data.referral.rewardedDays });
     } catch { /* не критично */ }
 }
+
+
+// ---------------------------------------------------------------------------
+// Подарки: Premium другу и стикеры (только Telegram Stars)
+// ---------------------------------------------------------------------------
+
+const gifts = { catalog: null, mine: [], busy: false, viewing: null };
+const giftName = code => t(`gift.n.${code}`);
+
+function renderFamilyDot() {
+    $("familyDot").hidden = !(state.me?.newGifts > 0);
+}
+
+function giftTile(code, emoji, stars, { isNew = false, label } = {}) {
+    const tile = el("button", `gift-tile${isNew ? " new" : ""}`);
+    tile.type = "button";
+    tile.append(el("span", "g-emoji", emoji), el("span", "g-name", label || giftName(code)));
+    if (stars) tile.append(el("span", "g-price", `${stars} ⭐`));
+    return tile;
+}
+
+async function loadGifts() {
+    if (!state.online || !tg?.initData) { renderGiftGrid(); return; }
+    try {
+        const data = await api("/api/gifts");
+        gifts.catalog = { stickers: data.stickers, premium: data.premium };
+        gifts.mine = data.gifts || [];
+    } catch { /* не критично */ }
+    renderGiftGrid();
+}
+
+function renderGiftGrid() {
+    const grid = $("giftGrid");
+    grid.replaceChildren();
+    if (!gifts.mine.length) { grid.append(el("div", "gift-empty", t("gift.mine.empty"))); return; }
+    for (const gift of gifts.mine) {
+        const tile = giftTile(gift.code, gift.emoji, 0, { isNew: !gift.seen });
+        tile.addEventListener("click", () => openGiftViewer(gift));
+        grid.append(tile);
+    }
+}
+
+function openGiftViewer(gift) {
+    gifts.viewing = gift;
+    $("gvEmoji").textContent = gift.emoji;
+    $("gvName").textContent = giftName(gift.code);
+    $("gvFrom").textContent = gift.from ? t("gift.from", { name: gift.from }) : "";
+    $("gvMsg").textContent = gift.message ? `«${gift.message}»` : "";
+    $("gvUser").value = "";
+    $("giftViewer").hidden = false;
+    haptic("light");
+    if (!gift.seen) {
+        gift.seen = true;
+        api("/api/gift/seen").then(() => { if (state.me) { state.me.newGifts = 0; renderFamilyDot(); } renderGiftGrid(); }).catch(() => {});
+    }
+}
+
+$("gvEmoji").addEventListener("click", () => {
+    const node = $("gvEmoji");
+    node.classList.remove("spin");
+    void node.offsetWidth;
+    node.classList.add("spin");
+    haptic("light");
+});
+$("gvClose").addEventListener("click", () => { $("giftViewer").hidden = true; gifts.viewing = null; });
+$("giftViewer").addEventListener("click", event => { if (event.target === $("giftViewer")) $("gvClose").click(); });
+$("gvPass").addEventListener("click", async () => {
+    const gift = gifts.viewing;
+    const username = $("gvUser").value.trim();
+    if (!gift || !username || gifts.busy) return;
+    if (!(await confirmDialog(t("gift.pass"), t("gift.pass.confirm"), t("gift.pass.go")))) return;
+    gifts.busy = true;
+    try {
+        const result = await api("/api/gift/transfer", { giftId: gift.id, username });
+        $("gvClose").click();
+        toast(t("gift.pass.ok", { to: result.to }));
+        haptic("medium");
+        loadGifts();
+    } catch (error) {
+        toast(error.message);
+    } finally {
+        gifts.busy = false;
+    }
+});
+
+function openGiftSheet() {
+    if (!gifts.catalog) {
+        gifts.catalog = {
+            stickers: [["heart", "💖", 5], ["rose", "🌹", 5], ["bear", "🧸", 10], ["choco", "🍫", 10], ["cake", "🎂", 25], ["bouquet", "💐", 25], ["box", "🎁", 50], ["champagne", "🍾", 50], ["cup", "🏆", 100], ["car", "🚗", 100], ["gem", "💎", 250], ["crown", "👑", 250], ["rocket", "🚀", 250]]
+                .map(([code, emoji, stars]) => ({ code, emoji, stars })),
+            premium: [7, 30, 90].map(days => ({ days, stars: state.me?.packs?.[days]?.stars || 0 })),
+        };
+    }
+    let tab = "stickers";
+    const body = el("div");
+    const render = () => {
+        body.replaceChildren();
+        const tabs = el("div", "gift-tabs");
+        for (const key of ["stickers", "premium"]) {
+            const b = el("button", tab === key ? "on" : "", t(`gift.tab.${key}`));
+            b.type = "button";
+            b.addEventListener("click", () => { tab = key; render(); });
+            tabs.append(b);
+        }
+        const grid = el("div", "gift-grid");
+        if (tab === "stickers") {
+            for (const g of gifts.catalog.stickers) {
+                const tile = giftTile(g.code, g.emoji, g.stars);
+                tile.addEventListener("click", () => chooseStep({ kind: "sticker", item: g.code, emoji: g.emoji, stars: g.stars, label: giftName(g.code) }));
+                grid.append(tile);
+            }
+        } else {
+            for (const p of gifts.catalog.premium) {
+                if (!p.stars) continue;
+                const tile = giftTile("", "⭐", p.stars, { label: t("gift.premium.days", { days: p.days }) });
+                tile.addEventListener("click", () => chooseStep({ kind: "premium", item: p.days, emoji: "⭐", stars: p.stars, label: t("gift.premium.days", { days: p.days }) }));
+                grid.append(tile);
+            }
+        }
+        body.append(tabs, grid);
+    };
+    const chooseStep = choice => {
+        body.replaceChildren();
+        const form = el("div", "gift-form");
+        const chosen = el("div", "gift-chosen");
+        chosen.append(el("span", "g-emoji", choice.emoji), el("span", "", `${choice.label} · ${choice.stars} ⭐`));
+        const user = el("input");
+        user.type = "text"; user.autocomplete = "off"; user.autocapitalize = "off"; user.placeholder = t("gift.username.ph");
+        const hint = el("div", "gift-hint");
+        const msg = el("input");
+        msg.type = "text"; msg.maxLength = 120; msg.placeholder = t("gift.msg.ph");
+        const pay = el("button", "primary-btn", t("gift.pay", { stars: choice.stars }));
+        pay.type = "button";
+        const back = el("button", "ghost-btn small", t("gift.back"));
+        back.type = "button";
+        back.addEventListener("click", render);
+        form.append(chosen, user, hint, msg, pay, el("div", "gift-note", t("gift.note")), back);
+        body.append(form);
+        let timer = null;
+        user.addEventListener("input", () => {
+            clearTimeout(timer);
+            hint.textContent = "";
+            const name = user.value.trim();
+            if (!name) return;
+            timer = setTimeout(async () => {
+                try {
+                    const r = await api("/api/gift/lookup", { username: name });
+                    hint.textContent = !r.valid ? t("gift.username.bad") : r.found ? t("gift.username.found", { name: r.name }) : t("gift.username.unknown");
+                } catch { /* без подсказки */ }
+            }, 350);
+        });
+        pay.addEventListener("click", async () => {
+            if (gifts.busy) return;
+            if (!tg?.initData || typeof tg.openInvoice !== "function") { showMessage(t("pay.opentg.title"), t("gift.opentg")); return; }
+            if (!state.online) { toast(t("net.offline")); return; }
+            if (!user.value.trim()) { hint.textContent = t("gift.username.bad"); return; }
+            gifts.busy = true; pay.disabled = true;
+            try {
+                const invoice = await api("/api/gift/invoice", { kind: choice.kind, item: choice.item, username: user.value.trim(), message: msg.value });
+                if (!invoice.invoiceUrl) throw new Error(t("pay.invoice.fail"));
+                tg.openInvoice(invoice.invoiceUrl, status => {
+                    gifts.busy = false; pay.disabled = false;
+                    if (status === "paid") { haptic("medium"); closeSheet(); showMessage(t("gift.paid.title"), t("gift.paid.text")); }
+                    else if (status === "failed") showMessage(t("pay.failed"), t("pay.failed.text"));
+                });
+            } catch (error) {
+                gifts.busy = false; pay.disabled = false;
+                toast(error.message || t("pay.invoice.fail"));
+            }
+        });
+    };
+    render();
+    openSheet({ head: sheetHead(t("family.gift.title")), body });
+}
+$("giftSend").addEventListener("click", openGiftSheet);
 
 $("streakClaim").addEventListener("click", async () => {
     if (streakBusy) return;

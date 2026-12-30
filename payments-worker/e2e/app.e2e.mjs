@@ -625,6 +625,51 @@ await scenario("Вкладка «Семья»: серия дней, пригла
   } finally { await h.close(); }
 });
 
+await scenario("Подарки: каталог, выбор, счёт; полученный подарок открывается и передаривается", async () => {
+  const h = await startHarness({ tracks: 3 });
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    h.db.sqlite.prepare("INSERT INTO app_users (tg_user_id, first_name, username, first_seen, last_seen) VALUES ('888', 'Friend', 'friend_f', ?, ?)").run(now, now);
+    h.db.sqlite.prepare("INSERT INTO user_gifts (owner_id, code, from_id, message, order_id, created_at) VALUES ('777', 'rose', '888', 'Salom!', 'o1', ?)").run(now);
+    const { page, errors } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    await page.waitForSelector("#familyDot:not([hidden])");
+    await page.click('.nav-btn[data-go="family"]');
+    await page.waitForSelector("#giftGrid .gift-tile.new");
+    await shot(page, "36-gifts");
+    await page.click("#giftGrid .gift-tile");
+    await page.waitForSelector("#giftViewer:not([hidden])");
+    assert.match(await page.textContent("#gvFrom"), /Friend/);
+    assert.match(await page.textContent("#gvMsg"), /Salom/);
+    await page.click("#gvEmoji", { force: true });
+    assert.ok(await page.evaluate(() => document.getElementById("gvEmoji").classList.contains("spin")));
+    await shot(page, "37-gift-viewer");
+    await page.waitForSelector("#familyDot", { state: "hidden" });
+    await page.click("#gvClose");
+    // каталог и счёт
+    await page.click("#giftSend");
+    await page.waitForSelector(".sheet .gift-tile");
+    assert.equal(await page.locator(".sheet .gift-grid .gift-tile").count(), 13);
+    await shot(page, "38-gift-catalog");
+    await page.click(".sheet .gift-grid .gift-tile");
+    await page.fill(".sheet .gift-form input", "@friend_f");
+    await page.waitForFunction(() => /Friend/.test(document.querySelector(".sheet .gift-hint").textContent), null, { timeout: 5000 });
+    await page.click(".sheet .gift-form .primary-btn");
+    await page.waitForFunction(() => window.__invoices.length === 1, null, { timeout: 5000 });
+    // передарить
+    await page.evaluate(() => document.getElementById("sheetBackdrop").click());
+    await page.waitForSelector("#sheet", { state: "hidden" });
+    await page.click("#giftGrid .gift-tile");
+    await page.fill("#gvUser", "friend_f");
+    page.on("dialog", d => d.accept());
+    await page.click("#gvPass");
+    await page.waitForFunction(() => document.getElementById("giftViewer").hidden, null, { timeout: 5000 });
+    await page.waitForSelector("#giftGrid .gift-empty");
+    assert.equal(h.db.sqlite.prepare("SELECT owner_id FROM user_gifts").get().owner_id, "888");
+    assert.deepEqual(errors.filter(e => !/Failed to load resource/.test(e)), []);
+  } finally { await h.close(); }
+});
+
 await scenario("Bir oila: живой фон меняет цвет сам и не мешает кликам", async () => {
   const h = await startHarness({ tracks: 3 });
   try {

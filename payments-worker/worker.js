@@ -7,6 +7,7 @@ import { createDiscover, parseTags } from "./discover.js";
 import { fetchAudiusStream, isAudiusPageUrl, isAudiusStreamUrl, searchAudius } from "./audius.js";
 import { queryVariants } from "./translit.js";
 import { adminTrends, claimStreak, recordActivity, streakInfo, trackEvent } from "./stats.js";
+import { createGifts, isGiftPayload } from "./gifts.js";
 import { findCoverUrl, isAllowedCoverUrl } from "./covers.js";
 
 const PLANS = {
@@ -246,6 +247,7 @@ async function cancelSubscription(env, userId, lang) {
 }
 
 async function answerPreCheckout(env, query) {
+  if (isGiftPayload(query.invoice_payload)) return GF.answerPreCheckout(env, query);
   if (G.isPackPayload(query.invoice_payload)) return G.answerPackPreCheckout(env, query);
   const order = await env.DB.prepare(
     "SELECT tg_user_id, plan, amount, currency, status FROM orders WHERE order_id = ?"
@@ -269,6 +271,7 @@ async function answerPreCheckout(env, query) {
 }
 
 async function recordSuccessfulPayment(env, message, updateId) {
+  if (isGiftPayload(message.successful_payment?.invoice_payload)) return GF.recordPayment(env, message, updateId);
   if (G.isPackPayload(message.successful_payment?.invoice_payload)) return G.recordPackPayment(env, message, updateId);
   const payment = message.successful_payment;
   const userId = String(message.from?.id || "");
@@ -1124,6 +1127,7 @@ async function handleExternalPlay(env, origin, body) {
   return { streamUrl: await createExternalStreamUrl(env, origin, source, upstreamUrl, pageUrl) };
 }
 
+const GF = createGifts({ UserError, tr, telegramApi, getUserLang, grantPremiumDays: (...a) => G.grantPremiumDays(...a), bonusUntil: (...a) => G.bonusUntil(...a), formatDate, premiumPrice: (env, days) => (days === 30 ? PLANS.premium.stars : packPrices(env)[days]) });
 const D = createDiscover({ publicTracks, TRACK_COLUMNS });
 const G = createGrowth({ UserError, tr, telegramApi, safeEqual, getUserLang, isAdmin, publicTracks, TRACK_COLUMNS, formatDate, today });
 
@@ -1133,6 +1137,7 @@ async function buildMe(env, auth, lang) {
   await saveUserLang(env, auth.userId, lang, false).catch(() => {});
   await G.touchUser(env, auth.user).catch(() => {});
   await recordActivity(env, auth.userId).catch(() => {});
+  await GF.claimPending(env, auth.userId, auth.user?.username).catch(() => {});
   const [saved, requests, favorites] = await Promise.all([
     env.DB.prepare("SELECT lang FROM user_settings WHERE tg_user_id = ?").bind(auth.userId).first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM music_requests WHERE tg_user_id = ? AND created_at > ?")
@@ -1148,6 +1153,7 @@ async function buildMe(env, auth, lang) {
     isAdmin: isAdmin(env, auth.userId),
     bonusUntil,
     firstOffer: await G.firstPurchaseOffer(env, auth.userId),
+    newGifts: await GF.unseenCount(env, auth.userId).catch(() => 0),
     bannerPlacementId: env.CLEANADS_BANNER_PLACEMENT_ID || null,
     packs: { 7: { stars: packPrices(env)[7] }, 30: { stars: PLANS.premium.stars }, 90: { stars: packPrices(env)[90] } },
     lang: LANGS.includes(saved?.lang) ? saved.lang : lang,
@@ -1497,6 +1503,14 @@ async function handleMiniAppApi(request, env, url) {
     case "/api/playlist/shared": return reply(await handlePlaylistShared(env, origin, body, lang));
     case "/api/stats": return reply(await G.userStats(env, origin, auth.userId));
     case "/api/referral": return reply(await G.referralInfo(env, auth.userId));
+    case "/api/gifts": return reply({ ...GF.catalog(env), ...(await GF.mine(env, auth.userId)) });
+    case "/api/gift/lookup": {
+      const { name, user } = await GF.lookupUser(env, body.username);
+      return reply({ valid: Boolean(name), found: Boolean(user), name: user?.firstName || "" });
+    }
+    case "/api/gift/invoice": return reply(await GF.createInvoice(env, auth.userId, body, lang));
+    case "/api/gift/seen": return reply(await GF.markSeen(env, auth.userId));
+    case "/api/gift/transfer": return reply(await GF.transfer(env, auth.userId, body, lang));
     case "/api/track": return reply(await trackEvent(env, auth.userId, body).catch(() => ({ ok: false })));
     case "/api/family": return reply({ streak: await streakInfo(env, auth.userId), referral: await G.referralInfo(env, auth.userId) });
     case "/api/streak/claim": {
@@ -1522,7 +1536,7 @@ async function handleMiniAppApi(request, env, url) {
 const MINI_APP_ROUTES = new Set([
   "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/yt/search", "/api/discover", "/api/admin/tags", "/api/external/play", "/api/tracks", "/api/play", "/api/download",
   "/api/favorites", "/api/playlists", "/api/request", "/api/status", "/api/create-invoice", "/api/cancel",
-  "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral", "/api/track", "/api/family", "/api/streak/claim", "/api/admin/trends",
+  "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral", "/api/track", "/api/family", "/api/gifts", "/api/gift/lookup", "/api/gift/invoice", "/api/gift/seen", "/api/gift/transfer", "/api/streak/claim", "/api/admin/trends",
   "/api/ads/status", "/api/ads/start", "/api/ads/complete", "/api/ads/feed", "/api/ads/event",
   "/api/admin/stats", "/api/admin/premium", "/api/admin/ads", "/api/admin/track", "/api/admin/grant", "/api/admin/requests", "/api/admin/payments", "/api/recap", "/api/playlist/share", "/api/playlist/shared",
 ]);
