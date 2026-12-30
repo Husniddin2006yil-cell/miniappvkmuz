@@ -12,6 +12,7 @@ const m4 = read("../migrations/0004_growth.sql");
 const m5 = read("../migrations/0005_discover.sql");
 const m6 = read("../migrations/0006_admin_tools.sql");
 const m7 = read("../migrations/0007_cover_lookup.sql");
+const m8 = read("../migrations/0008_stats_family.sql");
 const schema = read("../schema.sql");
 
 test("0005 только добавляет таблицу", () => {
@@ -37,6 +38,8 @@ test("цепочка 0001→0004 даёт те же таблицы, что schem
   chain.sqlite.exec(m6);
   chain.sqlite.exec(m7);
   chain.sqlite.exec(m7);
+  chain.sqlite.exec(m8);
+  chain.sqlite.exec(m8);
   assert.deepEqual(chain.sqlite.prepare("SELECT * FROM orders").all(), before);
 
   const fresh = createD1({ schema: false });

@@ -603,6 +603,28 @@ await scenario("Окно Premium: тарифы с ценами прямо в о�
   } finally { await h.close(); }
 });
 
+await scenario("Вкладка «Семья»: серия дней, приглашение; админ видит аналитику", async () => {
+  const h = await startHarness({ extraEnv: { ADMIN_IDS: "777" }, tracks: 3 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    await page.click('.nav-btn[data-go="family"]');
+    await page.waitForSelector("#view-family.active");
+    await page.waitForFunction(() => /1 дн/.test(document.getElementById("streakCount").textContent), null, { timeout: 8000 });
+    assert.equal(await page.locator("#streakDots .streak-dot").count(), 7);
+    assert.equal(await page.locator("#streakDots .streak-dot.on").count(), 1);
+    assert.match(await page.inputValue("#familyLink"), /startapp=r\d+/);
+    await shot(page, "34-family");
+    await go(page, "premium");
+    await page.waitForSelector("#adminOpenBtn:not([hidden])");
+    await page.click("#adminOpenBtn");
+    await page.waitForSelector("#adminTrends .trend-col");
+    assert.equal(await page.locator("#adminTrends .trend-col").count(), 14);
+    assert.match(await page.textContent("#adminTrends"), /Открыли вкладку Premium/);
+    await shot(page, "35-admin-trends");
+  } finally { await h.close(); }
+});
+
 await scenario("Bir oila: живой фон меняет цвет сам и не мешает кликам", async () => {
   const h = await startHarness({ tracks: 3 });
   try {
