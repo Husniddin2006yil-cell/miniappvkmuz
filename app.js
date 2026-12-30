@@ -710,7 +710,7 @@ function queueNext(track) {
     toast(t("q.added"));
 }
 
-const playlistLink = code => `https://t.me/${BOT_USERNAME}/${APP_SHORT}?startapp=${code}`;
+const playlistLink = code => `https://t.me/${BOT_USERNAME}?startapp=${code}`;
 
 $("plShare").addEventListener("click", async () => {
     if (!state.openPlaylist) return;
@@ -2568,7 +2568,7 @@ $("cancelSubscriptionBtn").addEventListener("click", async () => {
 // Ссылки на треки, реферальная ссылка, статистика
 // ---------------------------------------------------------------------------
 
-const trackLink = id => `https://t.me/${BOT_USERNAME}/${APP_SHORT}?startapp=t${id}`;
+const trackLink = id => `https://t.me/${BOT_USERNAME}?startapp=t${id}`;
 const refLink = () => `https://t.me/${BOT_USERNAME}?startapp=r${state.me?.userId || tg?.initDataUnsafe?.user?.id || ""}`;
 
 function openTelegramShare(url, text) {
