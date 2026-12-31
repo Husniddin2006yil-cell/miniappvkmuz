@@ -30,7 +30,7 @@ const isHttps = value => {
 const cleanId = value => (/^\d{1,15}$/.test(String(value)) ? String(value) : null);
 
 export function createGrowth(deps) {
-  const { UserError, tr, telegramApi, safeEqual, getUserLang, isAdmin, publicTracks, TRACK_COLUMNS, formatDate, today } = deps;
+  const { UserError, tr, telegramApi, safeEqual, getUserLang, isAdmin, publicTracks, TRACK_COLUMNS, formatDate, today, cleanTrackText } = deps;
 
   // ---------- пользователи ----------
   async function touchUser(env, user) {
@@ -144,6 +144,16 @@ export function createGrowth(deps) {
     return { ok: true };
   }
 
+  function pickTopArtist(rows, clean) {
+    const merged = new Map();
+    for (const row of rows) {
+      const name = clean ? clean(row.name) : String(row.name || "");
+      if (name) merged.set(name, (merged.get(name) || 0) + Number(row.n));
+    }
+    const best = [...merged].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+    return best ? { name: best[0], plays: best[1] } : null;
+  }
+
   async function userStats(env, origin, userId) {
     const [total, topTrack, topArtist] = await Promise.all([
       env.DB.prepare("SELECT COUNT(*) AS plays, COALESCE(SUM(seconds), 0) AS seconds FROM listen_events WHERE tg_user_id = ?").bind(userId).first(),
@@ -151,15 +161,15 @@ export function createGrowth(deps) {
         `SELECT ${TRACK_COLUMNS}, (SELECT COUNT(*) FROM listen_events e WHERE e.track_id = tracks.id AND e.tg_user_id = ?1) AS n FROM tracks WHERE id = (SELECT track_id FROM listen_events WHERE tg_user_id = ?1 GROUP BY track_id ORDER BY COUNT(*) DESC, MAX(id) DESC LIMIT 1)`
       ).bind(userId).first(),
       env.DB.prepare(
-        "SELECT t.performer AS name, COUNT(*) AS n FROM listen_events e JOIN tracks t ON t.id = e.track_id WHERE e.tg_user_id = ? AND t.performer <> '' GROUP BY t.performer ORDER BY n DESC, t.performer LIMIT 1"
-      ).bind(userId).first(),
+        "SELECT t.performer AS name, COUNT(*) AS n FROM listen_events e JOIN tracks t ON t.id = e.track_id WHERE e.tg_user_id = ? AND t.performer <> '' GROUP BY t.performer ORDER BY n DESC, t.performer LIMIT 40"
+      ).bind(userId).all(),
     ]);
     const [track] = topTrack ? await publicTracks(env, origin, [topTrack]) : [];
     return {
       plays: Number(total?.plays || 0),
       seconds: Number(total?.seconds || 0),
       topTrack: track ? { ...track, plays: Number(topTrack.n) } : null,
-      topArtist: topArtist ? { name: topArtist.name, plays: Number(topArtist.n) } : null,
+      topArtist: pickTopArtist(topArtist.results || [], cleanTrackText),
     };
   }
 

@@ -12,7 +12,18 @@ export function recapYear(now = nowSec()) {
 }
 export const yearRange = year => [Date.UTC(year, 0, 1) / 1000, Date.UTC(year + 1, 0, 1) / 1000];
 
-export function createRecap({ UserError, tr, publicTracks, TRACK_COLUMNS }) {
+// Исполнитель вида «t.me/канал» или «@канал» — это реклама канала, а не имя артиста: в итогах его не показываем.
+export function mergeArtists(rows, clean, limit = 5) {
+  const merged = new Map();
+  for (const row of rows) {
+    const name = clean(row.name);
+    if (!name) continue;
+    merged.set(name, (merged.get(name) || 0) + Number(row.n));
+  }
+  return [...merged].map(([name, n]) => ({ name, plays: n })).sort((a, b) => b.plays - a.plays || a.name.localeCompare(b.name)).slice(0, limit);
+}
+
+export function createRecap({ UserError, tr, publicTracks, TRACK_COLUMNS, cleanTrackText }) {
   // Пороги секунд для процентилей: считаем раз в несколько часов, чтобы не сканировать таблицу на каждый запрос.
   async function thresholds(env, from, to) {
     const key = `thr:${from}`;
@@ -45,7 +56,7 @@ export function createRecap({ UserError, tr, publicTracks, TRACK_COLUMNS }) {
         `SELECT ${TRACK_COLUMNS}, (SELECT COUNT(*) FROM listen_events e WHERE e.track_id = tracks.id AND e.tg_user_id = ?1 AND e.played_at >= ?2 AND e.played_at < ?3) AS n FROM tracks WHERE id IN (SELECT track_id FROM listen_events WHERE tg_user_id = ?1 AND played_at >= ?2 AND played_at < ?3 GROUP BY track_id ORDER BY COUNT(*) DESC, MAX(id) DESC LIMIT 5) ORDER BY n DESC, id DESC`
       ).bind(userId, from, to).all(),
       env.DB.prepare(
-        "SELECT t.performer AS name, COUNT(*) AS n FROM listen_events e JOIN tracks t ON t.id = e.track_id WHERE e.tg_user_id = ? AND e.played_at >= ? AND e.played_at < ? AND t.performer <> '' GROUP BY t.performer ORDER BY n DESC, t.performer LIMIT 5"
+        "SELECT t.performer AS name, COUNT(*) AS n FROM listen_events e JOIN tracks t ON t.id = e.track_id WHERE e.tg_user_id = ? AND e.played_at >= ? AND e.played_at < ? AND t.performer <> '' GROUP BY t.performer ORDER BY n DESC, t.performer LIMIT 40"
       ).bind(userId, from, to).all(),
       env.DB.prepare(
         "SELECT (played_at % 86400) / 3600 AS h, COUNT(*) AS n FROM listen_events WHERE tg_user_id = ? AND played_at >= ? AND played_at < ? GROUP BY h"
@@ -65,7 +76,7 @@ export function createRecap({ UserError, tr, publicTracks, TRACK_COLUMNS }) {
       year, ready: true, plays, seconds, minutes: Math.round(seconds / 60), activeDays: Number(total.days || 0),
       since: Number(total.since || 0), topPercent,
       topTracks: top.map(t => ({ id: t.id, title: t.title, performer: t.performer, plays: t.plays })),
-      topArtists: (artists.results || []).map(r => ({ name: r.name, plays: Number(r.n) })),
+      topArtists: mergeArtists(artists.results || [], cleanTrackText),
       hoursUtc: hist,
     };
   }

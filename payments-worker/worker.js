@@ -1129,9 +1129,9 @@ async function handleExternalPlay(env, origin, body) {
 }
 
 const GF = createGifts({ UserError, tr, telegramApi, getUserLang, grantPremiumDays: (...a) => G.grantPremiumDays(...a), bonusUntil: (...a) => G.bonusUntil(...a), formatDate, premiumPrice: (env, days) => (days === 30 ? PLANS.premium.stars : packPrices(env)[days]) });
-const RC = createRecap({ UserError, tr, publicTracks, TRACK_COLUMNS });
+const RC = createRecap({ UserError, tr, publicTracks, TRACK_COLUMNS, cleanTrackText });
 const D = createDiscover({ publicTracks, TRACK_COLUMNS });
-const G = createGrowth({ UserError, tr, telegramApi, safeEqual, getUserLang, isAdmin, publicTracks, TRACK_COLUMNS, formatDate, today });
+const G = createGrowth({ UserError, tr, telegramApi, safeEqual, getUserLang, isAdmin, publicTracks, TRACK_COLUMNS, formatDate, today, cleanTrackText });
 
 async function buildMe(env, auth, lang) {
   const { sub, plan, bonusUntil } = await currentPlan(env, auth.userId);

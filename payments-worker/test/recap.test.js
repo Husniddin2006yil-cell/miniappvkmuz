@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
-import { recapYear, yearRange } from "../recap.js";
+import { recapYear, yearRange, mergeArtists } from "../recap.js";
+import { cleanTrackText } from "../worker.js";
 import { BOT_TOKEN, signedInitData, post, installFakeTelegram } from "./helpers/telegram.js";
 
 let createD1 = null;
@@ -100,4 +101,20 @@ it("цена PREMIUM 199, но продление старой подписки 
   assert.equal(db.sqlite.prepare("SELECT amount FROM payments WHERE charge_id = 'renew-1'").get().amount, 299);
   const me = (await api(env, "/api/me", ALICE)).body;
   assert.equal(me.packs[30].stars, 199);
+});
+
+it("исполнитель-ссылка на канал не попадает в топ артистов", async t => {
+  const { db, env } = setup(t);
+  db.sqlite.prepare("INSERT INTO tracks (file_unique_id, file_id, title, performer, duration, file_size, mime_type, search_text, added_at) VALUES ('u9', 'F9', 'Chan track', 't.me/MarsMusic_N1', 100, 10, 'audio/mpeg', 'chan track', 1)").run();
+  const [from] = yearRange(recapYear());
+  const at = from + 5 * 86_400;
+  for (let i = 0; i < 9; i++) listen(db, 1001, 4, at + i, 60);
+  for (let i = 0; i < 3; i++) listen(db, 1001, 1, at + 100 + i, 60);
+  const r = (await api(env, "/api/year", ALICE)).body;
+  assert.equal(r.topArtists[0].name, "Band A");
+  assert.ok(r.topArtists.every(a => !/t\.me|@/i.test(a.name)));
+  assert.ok(r.topTracks.every(x => !/t\.me/i.test(x.performer)));
+  const stats = (await api(env, "/api/stats", ALICE)).body;
+  assert.equal(stats.topArtist.name, "Band A");
+  assert.deepEqual(mergeArtists([{ name: "@chan", n: 5 }, { name: "A (t.me/x)", n: 2 }, { name: "A", n: 1 }], cleanTrackText), [{ name: "A", plays: 3 }]);
 });
