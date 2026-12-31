@@ -311,3 +311,16 @@ CREATE TABLE IF NOT EXISTS user_gifts (
   transferred INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_user_gifts_owner ON user_gifts (owner_id, seen_at);
+
+-- Мой год
+CREATE TABLE IF NOT EXISTS recap_cache (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recap_images (
+  tg_user_id TEXT PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  png_base64 TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);

@@ -2378,3 +2378,42 @@ body {
 .gv-card > * { min-width: 0; }
 .gv-pass .primary-btn { flex: none; width: auto; }
 .gv-card > .ghost-btn { width: 100%; }
+
+/* ---- Мой год ---- */
+.year-banner { display: block; width: 100%; margin: 0 0 12px; padding: 14px 16px; border: 0; border-radius: 16px; color: #fff; font-size: 15px; font-weight: 800; text-align: left; background: linear-gradient(120deg, #7a3bd1, #e0508a); box-shadow: 0 6px 22px rgba(224, 80, 138, 0.35); }
+.year-banner[hidden] { display: none; }
+.year-view { position: fixed; inset: 0; z-index: 95; display: flex; flex-direction: column; color: #fff; background: linear-gradient(160deg, #5b2a86, #2a2f7a 55%, #0f1b3d); }
+.year-view[hidden] { display: none; }
+.yv-progress { display: flex; gap: 4px; padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 0; }
+.yv-progress i { flex: 1; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.25); }
+.yv-progress i.done { background: #fff; }
+.yv-close { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 22px); right: 14px; z-index: 3; width: 36px; height: 36px; border: 0; border-radius: 50%; color: #fff; background: rgba(0, 0, 0, 0.25); font-size: 16px; }
+.yv-slide { position: relative; z-index: 1; flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; overflow: hidden; }
+.yv-content { width: 100%; max-width: 420px; text-align: center; display: grid; gap: 10px; opacity: 0; transform: translateY(18px) scale(0.98); }
+.yv-content.in { animation: yvIn 0.45s ease forwards; }
+@keyframes yvIn { to { opacity: 1; transform: none; } }
+.yv-emoji { font-size: 84px; line-height: 1.1; }
+.yv-title { font-size: 34px; font-weight: 800; }
+.yv-sub { font-size: 16px; color: rgba(255, 255, 255, 0.8); }
+.yv-big { font-size: 96px; font-weight: 800; line-height: 1; }
+.yv-label { font-size: 16px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: rgba(255, 255, 255, 0.7); }
+.yv-badge { display: inline-block; justify-self: center; margin-top: 8px; padding: 8px 14px; border-radius: 999px; color: #2b1a00; font-weight: 800; background: #ffd36b; }
+.yv-artist { font-size: 38px; font-weight: 800; overflow-wrap: anywhere; }
+.yv-list { margin: 8px 0 0; padding: 0; list-style: none; text-align: left; counter-reset: yv; display: grid; gap: 12px; }
+.yv-list li { counter-increment: yv; display: grid; grid-template-columns: 28px 1fr; column-gap: 8px; }
+.yv-list li::before { content: counter(yv); grid-row: span 2; font-size: 22px; font-weight: 800; color: #ffd36b; }
+.yv-list b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yv-list span { font-size: 13px; color: rgba(255, 255, 255, 0.65); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yv-preview { width: min(240px, 60vw); height: auto; justify-self: center; border-radius: 16px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
+.yv-actions { display: grid; gap: 8px; margin-top: 8px; position: relative; z-index: 4; }
+.yv-tap { position: absolute; top: 60px; bottom: 0; z-index: 2; }
+.yv-prev { left: 0; width: 30%; }
+.yv-next { right: 0; width: 70%; }
+.sleep-btn { font-size: 20px; }
+.sleep-btn.on { background: rgba(255, 211, 107, 0.25); border-radius: 50%; }
+.sleep-list { display: grid; gap: 4px; }
+.stars-help { display: grid; gap: 4px; }
+.np-top-right { display: flex; align-items: center; gap: 2px; }
+.yv-slide { pointer-events: none; }
+.yv-slide .yv-actions, .yv-slide .yv-actions * { pointer-events: auto; }
+.yv-slide { z-index: 3; }

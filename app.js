@@ -262,6 +262,7 @@ function applyLanguage() {
     renderLangOptions();
     renderGreeting();
     renderProfile();
+    if (typeof renderYearEntry === "function") renderYearEntry();
     renderCurrentTrackInfo();
     renderPlayerNote();
     renderRequestBox();
@@ -1374,7 +1375,7 @@ function openUpsellSheet(titleKey, text) {
     body.appendChild(el("div", "sheet-text", text || t("up.text.premium")));
     body.appendChild(el("div", "up-benefits", t("up.benefits")));
     // Тарифы прямо в окне: человек хочет функцию именно сейчас, поэтому покупка в один шаг.
-    const packs = state.me?.packs || { 7: { stars: 89 }, 30: { stars: 299 }, 90: { stars: 749 } };
+    const packs = state.me?.packs || { 7: { stars: 89 }, 30: { stars: 199 }, 90: { stars: 749 } };
     const first = state.me?.firstOffer?.[7];
     const grid = el("div", "pack-grid");
     for (const [days, labelKey] of [[7, "packs.d7"], [30, "packs.d30"], [90, "packs.d90"]]) {
@@ -1396,6 +1397,10 @@ function openUpsellSheet(titleKey, text) {
     }
     if (grid.children.length) body.appendChild(grid);
     const actions = el("div", "sheet-actions");
+    const help = el("button", "ghost-btn", t("stars.btn"));
+    help.type = "button";
+    help.addEventListener("click", () => { closeSheet(); setTimeout(openStarsHelp, 260); });
+    actions.appendChild(help);
     const go = el("button", "ghost-btn", t("up.btn"));
     go.type = "button";
     go.addEventListener("click", () => {
@@ -2120,6 +2125,7 @@ audio.addEventListener("pause", () => {
     saveResume();
 });
 audio.addEventListener("ended", () => {
+    if (sleepOnEnded()) return;
     if (state.repeat === "one") {
         audio.currentTime = 0;
         audio.play().catch(() => {});
@@ -2691,6 +2697,287 @@ async function loadFamily() {
 }
 
 
+
+
+// ---------------------------------------------------------------------------
+// «Мой год»: итоги в виде историй + картинка для сторис
+// ---------------------------------------------------------------------------
+
+const yearState = { data: null, index: 0, slides: [], busy: false };
+
+// До конца января показываем прошлый год; предложение — с 15 декабря по 31 января.
+function yearInfo() {
+    const now = new Date();
+    const month = now.getMonth();
+    const day = now.getDate();
+    const show = (month === 11 && day >= 15) || month === 0;
+    return { show, year: month === 0 ? now.getFullYear() - 1 : now.getFullYear() };
+}
+
+function renderYearEntry() {
+    const { show, year } = yearInfo();
+    $("yearBanner").hidden = !show;
+    $("yearCard").hidden = !show;
+    $("yearBanner").textContent = t("year.banner", { year });
+    $("yearCardTitle").textContent = t("year.card.title", { year });
+}
+
+function yearPersona(hoursUtc) {
+    const offset = -new Date().getTimezoneOffset() / 60;
+    const local = Array(24).fill(0);
+    hoursUtc.forEach((n, h) => { local[(((h + Math.round(offset)) % 24) + 24) % 24] += n; });
+    const sum = range => range.reduce((a, h) => a + local[h], 0);
+    const groups = {
+        night: sum([22, 23, 0, 1, 2, 3, 4]),
+        morning: sum([5, 6, 7, 8, 9, 10, 11]),
+        day: sum([12, 13, 14, 15, 16, 17]),
+        evening: sum([18, 19, 20, 21]),
+    };
+    const key = Object.keys(groups).sort((a, b) => groups[b] - groups[a])[0];
+    const peak = local.indexOf(Math.max(...local));
+    const emoji = { night: "🦉", morning: "🌅", day: "☀️", evening: "🌆" }[key];
+    return { key, emoji, peak };
+}
+
+function yearSlides(d) {
+    const persona = yearPersona(d.hoursUtc);
+    const slide = (cls, ...nodes) => { const box = el("div", `yv-content ${cls}`); box.append(...nodes); return box; };
+    const hours = Math.floor(d.minutes / 60);
+    const list = el("ol", "yv-list");
+    d.topTracks.forEach(track => {
+        const li = el("li");
+        li.append(el("b", "", track.title), el("span", "", track.performer || ""));
+        list.append(li);
+    });
+    const slides = [
+        slide("s1", el("div", "yv-emoji", "🎧"), el("div", "yv-title", t("year.s1.title", { year: d.year })), el("div", "yv-sub", t("year.s1.sub", { plays: d.plays }))),
+        slide("s2", el("div", "yv-big", String(d.minutes)), el("div", "yv-label", t("year.s2.label")),
+            el("div", "yv-sub", `≈ ${hours} ${lang === "ru" ? "ч" : lang === "uz" ? "soat" : "h"} · ${t("year.s2.days", { days: d.activeDays })}`),
+            ...(d.topPercent ? [el("div", "yv-badge", t("year.s2.top", { p: d.topPercent }))] : [])),
+    ];
+    if (d.topArtists[0]) slides.push(slide("s3", el("div", "yv-label", t("year.s3.label")), el("div", "yv-artist", d.topArtists[0].name), el("div", "yv-sub", t("year.s3.plays", { n: d.topArtists[0].plays }))));
+    if (d.topTracks.length) slides.push(slide("s4", el("div", "yv-label", t("year.s4.label")), list));
+    slides.push(slide("s5", el("div", "yv-emoji", persona.emoji), el("div", "yv-label", t("year.s5.label")), el("div", "yv-title", t(`year.p.${persona.key}`)), el("div", "yv-sub", t("year.s5.peak", { h: persona.peak }))));
+    const share = slide("s6");
+    share.dataset.share = "1";
+    slides.push(share);
+    return slides;
+}
+
+function drawYearCard(d) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 720; canvas.height = 1280;
+    const c = canvas.getContext("2d");
+    c.scale(2 / 3, 2 / 3); // рисуем в координатах 1080×1920
+    const g = c.createLinearGradient(0, 0, 1080, 1920);
+    g.addColorStop(0, "#5b2a86"); g.addColorStop(0.55, "#2a2f7a"); g.addColorStop(1, "#0f1b3d");
+    c.fillStyle = g; c.fillRect(0, 0, 1080, 1920);
+    const glow = c.createRadialGradient(840, 300, 40, 840, 300, 700);
+    glow.addColorStop(0, "rgba(255,120,160,0.45)"); glow.addColorStop(1, "rgba(255,120,160,0)");
+    c.fillStyle = glow; c.fillRect(0, 0, 1080, 1920);
+    const fit = (text, font, maxWidth) => {
+        c.font = font;
+        let out = String(text);
+        while (out.length > 3 && c.measureText(out).width > maxWidth) out = out.slice(0, -2);
+        return out === String(text) ? out : `${out.trimEnd()}…`;
+    };
+    c.textAlign = "left"; c.fillStyle = "#fff";
+    c.font = "700 54px system-ui, sans-serif"; c.fillText(`🎧 ${t("year.s1.title", { year: d.year })}`, 80, 190);
+    c.font = "800 300px system-ui, sans-serif"; c.fillText(String(d.minutes), 70, 560);
+    c.font = "600 56px system-ui, sans-serif"; c.fillStyle = "rgba(255,255,255,0.85)"; c.fillText(t("year.s2.label"), 80, 650);
+    if (d.topPercent) { c.fillStyle = "#ffd36b"; c.font = "700 46px system-ui, sans-serif"; c.fillText(fit(t("year.s2.top", { p: d.topPercent }), "700 46px system-ui, sans-serif", 920), 80, 735); }
+    c.fillStyle = "rgba(255,255,255,0.65)"; c.font = "600 44px system-ui, sans-serif"; c.fillText(t("year.s3.label"), 80, 900);
+    c.fillStyle = "#fff"; c.font = "800 84px system-ui, sans-serif";
+    c.fillText(fit(d.topArtists[0]?.name || "—", "800 84px system-ui, sans-serif", 920), 80, 1000);
+    c.fillStyle = "rgba(255,255,255,0.65)"; c.font = "600 44px system-ui, sans-serif"; c.fillText(t("year.s4.label"), 80, 1160);
+    d.topTracks.slice(0, 5).forEach((track, i) => {
+        c.fillStyle = "#fff"; c.font = "700 52px system-ui, sans-serif";
+        c.fillText(`${i + 1}  ${fit(track.title, "700 52px system-ui, sans-serif", 880)}`, 80, 1250 + i * 96);
+        c.fillStyle = "rgba(255,255,255,0.6)"; c.font = "500 38px system-ui, sans-serif";
+        c.fillText(fit(track.performer || "", "500 38px system-ui, sans-serif", 860), 140, 1292 + i * 96);
+    });
+    const persona = yearPersona(d.hoursUtc);
+    c.fillStyle = "#fff"; c.font = "700 56px system-ui, sans-serif";
+    c.fillText(`${persona.emoji} ${t(`year.p.${persona.key}`)}`, 80, 1770);
+    c.fillStyle = "rgba(255,255,255,0.7)"; c.font = "600 40px system-ui, sans-serif"; c.fillText(t("year.footer"), 80, 1850);
+    return canvas;
+}
+
+async function shareYear(mode) {
+    const d = yearState.data;
+    if (!d || yearState.busy) return;
+    const artist = d.topArtists[0]?.name || "—";
+    const text = t("year.share.text", { year: d.year, minutes: d.minutes, artist });
+    const link = refLink();
+    if (mode === "friend") { openTelegramShare(link, text); return; }
+    yearState.busy = true;
+    try {
+        if (typeof tg?.shareToStory !== "function") { openTelegramShare(link, text); return; }
+        const png = drawYearCard(d).toDataURL("image/jpeg", 0.9);
+        const { url } = await api("/api/year/image", { png });
+        tg.shareToStory(url, { text: "@VkMuzicXbot" });
+    } catch {
+        toast(t("year.err"));
+        openTelegramShare(link, text);
+    } finally {
+        yearState.busy = false;
+    }
+}
+
+function yearShow(index) {
+    const box = $("yvSlide");
+    const slides = yearState.slides;
+    yearState.index = Math.max(0, Math.min(slides.length - 1, index));
+    const node = slides[yearState.index];
+    if (node.dataset.share && !node.childElementCount) {
+        const preview = drawYearCard(yearState.data);
+        preview.className = "yv-preview";
+        const row = el("div", "yv-actions");
+        const story = el("button", "primary-btn", t("year.share.story"));
+        const friend = el("button", "ghost-btn", t("year.share.friend"));
+        story.type = friend.type = "button";
+        story.addEventListener("click", event => { event.stopPropagation(); shareYear("story"); });
+        friend.addEventListener("click", event => { event.stopPropagation(); shareYear("friend"); });
+        row.append(story, friend);
+        node.append(preview, row);
+    }
+    box.replaceChildren(node);
+    node.classList.remove("in"); void node.offsetWidth; node.classList.add("in");
+    [...$("yvProgress").children].forEach((bar, i) => bar.classList.toggle("done", i <= yearState.index));
+    haptic("light");
+}
+
+async function openYear() {
+    if (!tg?.initData || !state.online) { toast(t("net.offline")); return; }
+    track("year_open");
+    $("yearView").hidden = false;
+    $("yvSlide").replaceChildren(el("div", "yv-content s1", el("div", "yv-emoji", "🎧")));
+    $("yvProgress").replaceChildren();
+    try {
+        const d = await api("/api/year");
+        yearState.data = d;
+        if (!d.ready) {
+            yearState.slides = [el("div", "yv-content s1", el("div", "yv-emoji", "🎧"), el("div", "yv-sub", t("year.empty")))];
+        } else {
+            yearState.slides = yearSlides(d);
+        }
+        $("yvProgress").replaceChildren(...yearState.slides.map(() => el("i")));
+        yearShow(0);
+    } catch (error) {
+        $("yearView").hidden = true;
+        toast(error.message);
+    }
+}
+
+$("yearOpen").addEventListener("click", openYear);
+$("yearBanner").addEventListener("click", openYear);
+$("yvClose").addEventListener("click", () => { $("yearView").hidden = true; });
+$("yvNext").addEventListener("click", () => yearShow(yearState.index + 1));
+$("yvPrev").addEventListener("click", () => yearShow(yearState.index - 1));
+renderYearEntry();
+
+// ---------------------------------------------------------------------------
+// Как купить Stars (для тех, у кого нет оплаты картой напрямую)
+// ---------------------------------------------------------------------------
+
+function openStarsHelp() {
+    const body = el("div", "stars-help");
+    for (const key of ["stars.step1", "stars.step2", "stars.step3", "stars.step4"]) body.append(el("p", "sheet-text", t(key)));
+    body.append(el("p", "gift-note", t("stars.warn")));
+    const open = el("button", "primary-btn", t("stars.open"));
+    open.type = "button";
+    open.addEventListener("click", () => {
+        const url = "https://t.me/PremiumBot";
+        if (tg?.openTelegramLink) tg.openTelegramLink(url); else window.open(url, "_blank", "noopener");
+    });
+    body.append(open);
+    openSheet({ head: sheetHead(t("stars.title")), body });
+}
+$("starsHelp").addEventListener("click", openStarsHelp);
+
+// ---------------------------------------------------------------------------
+// Таймер сна
+// ---------------------------------------------------------------------------
+
+const sleep = { until: 0, endOfTrack: false, timer: null, volume: null };
+
+function sleepActive() { return sleep.until > 0 || sleep.endOfTrack; }
+
+function sleepRender() {
+    $("npSleep").classList.toggle("on", sleepActive());
+}
+
+function sleepStop(announce) {
+    clearInterval(sleep.timer);
+    sleep.timer = null;
+    sleep.until = 0;
+    sleep.endOfTrack = false;
+    if (sleep.volume !== null) { audio.volume = sleep.volume; sleep.volume = null; }
+    sleepRender();
+    if (announce) toast(t("sleep.cancelled"));
+}
+
+function sleepFire() {
+    audio.pause();
+    sleepStop(false);
+}
+
+function sleepTick() {
+    const left = sleep.until - Date.now();
+    if (left <= 0) { sleepFire(); return; }
+    // Последние 20 секунд плавно убавляем громкость (на iPhone громкость программно не меняется — тогда просто остановим).
+    if (left < 20_000) {
+        if (sleep.volume === null) sleep.volume = audio.volume;
+        audio.volume = Math.max(0, sleep.volume * (left / 20_000));
+    }
+}
+
+function sleepSet(minutes) {
+    sleepStop(false);
+    sleep.until = Date.now() + minutes * 60_000;
+    sleep.timer = setInterval(sleepTick, 1000);
+    sleepRender();
+    toast(t("sleep.set", { n: minutes }));
+}
+
+function sleepSetEnd() {
+    sleepStop(false);
+    sleep.endOfTrack = true;
+    sleepRender();
+    toast(t("sleep.set.end"));
+}
+
+// Вызывается из обработчика ended: true — трек был последним по таймеру.
+function sleepOnEnded() {
+    if (!sleep.endOfTrack) return false;
+    sleepStop(false);
+    return true;
+}
+
+$("npSleep").addEventListener("click", () => {
+    const body = el("div");
+    const list = el("div", "sleep-list");
+    for (const n of [10, 20, 30, 45, 60]) {
+        const b = el("button", "action-row", t("sleep.m", { n }));
+        b.type = "button";
+        b.addEventListener("click", () => { closeSheet(); sleepSet(n); });
+        list.append(b);
+    }
+    const end = el("button", "action-row", t("sleep.end"));
+    end.type = "button";
+    end.addEventListener("click", () => { closeSheet(); sleepSetEnd(); });
+    list.append(end);
+    if (sleepActive()) {
+        const off = el("button", "action-row danger", t("sleep.off"));
+        off.type = "button";
+        off.addEventListener("click", () => { closeSheet(); sleepStop(true); });
+        list.append(off);
+    }
+    body.append(list);
+    const sub = sleep.until ? t("sleep.left", { n: Math.max(1, Math.ceil((sleep.until - Date.now()) / 60_000)) }) : "";
+    openSheet({ head: sheetHead(t("sleep.title"), sub), body });
+});
+
 // ---------------------------------------------------------------------------
 // Подарки: Premium другу и стикеры (только Telegram Stars)
 // ---------------------------------------------------------------------------
@@ -3048,7 +3335,7 @@ async function loadAdBanner() {
 // ---------------------------------------------------------------------------
 
 function renderPackPrices() {
-    const packs = state.me?.packs || { 7: { stars: 89 }, 30: { stars: 299 }, 90: { stars: 749 } };
+    const packs = state.me?.packs || { 7: { stars: 89 }, 30: { stars: 199 }, 90: { stars: 749 } };
     const first = state.me?.firstOffer?.[7];
     $("pack7").textContent = first ? t("packs.first", { stars: first }) : t("packs.buy", { stars: packs[7].stars });
     $("pack30").textContent = t("packs.buy", { stars: packs[30].stars });

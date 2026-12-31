@@ -8,11 +8,12 @@ import { fetchAudiusStream, isAudiusPageUrl, isAudiusStreamUrl, searchAudius } f
 import { queryVariants } from "./translit.js";
 import { adminTrends, claimStreak, recordActivity, streakInfo, trackEvent } from "./stats.js";
 import { createGifts, isGiftPayload } from "./gifts.js";
+import { createRecap } from "./recap.js";
 import { findCoverUrl, isAllowedCoverUrl } from "./covers.js";
 
 const PLANS = {
   pro: { name: "PRO", stars: 99 },
-  premium: { name: "PREMIUM", stars: 299 },
+  premium: { name: "PREMIUM", stars: 199 },
 };
 const SUBSCRIPTION_PERIOD = 2_592_000; // Telegram requires 30 days for bot subscriptions.
 const INIT_DATA_MAX_AGE = 21_600;
@@ -1128,6 +1129,7 @@ async function handleExternalPlay(env, origin, body) {
 }
 
 const GF = createGifts({ UserError, tr, telegramApi, getUserLang, grantPremiumDays: (...a) => G.grantPremiumDays(...a), bonusUntil: (...a) => G.bonusUntil(...a), formatDate, premiumPrice: (env, days) => (days === 30 ? PLANS.premium.stars : packPrices(env)[days]) });
+const RC = createRecap({ UserError, tr, publicTracks, TRACK_COLUMNS });
 const D = createDiscover({ publicTracks, TRACK_COLUMNS });
 const G = createGrowth({ UserError, tr, telegramApi, safeEqual, getUserLang, isAdmin, publicTracks, TRACK_COLUMNS, formatDate, today });
 
@@ -1503,6 +1505,8 @@ async function handleMiniAppApi(request, env, url) {
     case "/api/playlist/shared": return reply(await handlePlaylistShared(env, origin, body, lang));
     case "/api/stats": return reply(await G.userStats(env, origin, auth.userId));
     case "/api/referral": return reply(await G.referralInfo(env, auth.userId));
+    case "/api/year": return reply(await RC.build(env, origin, auth.userId));
+    case "/api/year/image": return reply(await RC.saveImage(env, origin, auth.userId, body, lang));
     case "/api/gifts": return reply({ ...GF.catalog(env), ...(await GF.mine(env, auth.userId)) });
     case "/api/gift/lookup": {
       const { name, user } = await GF.lookupUser(env, body.username);
@@ -1536,7 +1540,7 @@ async function handleMiniAppApi(request, env, url) {
 const MINI_APP_ROUTES = new Set([
   "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/yt/search", "/api/discover", "/api/admin/tags", "/api/external/play", "/api/tracks", "/api/play", "/api/download",
   "/api/favorites", "/api/playlists", "/api/request", "/api/status", "/api/create-invoice", "/api/cancel",
-  "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral", "/api/track", "/api/family", "/api/gifts", "/api/gift/lookup", "/api/gift/invoice", "/api/gift/seen", "/api/gift/transfer", "/api/streak/claim", "/api/admin/trends",
+  "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral", "/api/track", "/api/family", "/api/year", "/api/year/image", "/api/gifts", "/api/gift/lookup", "/api/gift/invoice", "/api/gift/seen", "/api/gift/transfer", "/api/streak/claim", "/api/admin/trends",
   "/api/ads/status", "/api/ads/start", "/api/ads/complete", "/api/ads/feed", "/api/ads/event",
   "/api/admin/stats", "/api/admin/premium", "/api/admin/ads", "/api/admin/track", "/api/admin/grant", "/api/admin/requests", "/api/admin/payments", "/api/recap", "/api/playlist/share", "/api/playlist/shared",
 ]);
@@ -1678,6 +1682,7 @@ export default {
       }
       if (url.pathname === "/api/stream" && (request.method === "GET" || request.method === "HEAD")) return await handleStream(request, env, url);
       if (url.pathname === "/api/external-stream" && (request.method === "GET" || request.method === "HEAD")) return await handleExternalStream(request, env, url);
+      if (request.method === "GET" && /^\/year-card\/[0-9a-f]+\.jpg$/.test(url.pathname)) return await RC.serveImage(env, url.pathname.slice(11, -4));
       if (url.pathname === "/api/cover" && request.method === "GET") return await handleCover(request, env, url);
       if (url.pathname === "/telegram/webhook" && request.method === "POST") {
         const webhookSecret = env.BOT_TOKEN ? await deriveWebhookSecret(env.BOT_TOKEN) : "";

@@ -17,7 +17,7 @@ export function normalizeLang(code) {
 
 export const BOT_TEXT = {
   ru: {
-    "terms": "VKMuzPremium — условия цифровой подписки.\n\nPRO: ⭐99 за 30 дней. PREMIUM: ⭐299 за 30 дней.\n\nПодписка в Telegram Stars автоматически продлевается каждые 30 дней. Чтобы отключить следующие списания, отправьте /cancel; доступ сохранится до конца оплаченного периода.\n\nДоступ включается только после подтверждения оплаты Telegram. Поддержка: @Husnijan_Axi или команда /paysupport.",
+    "terms": "VKMuzPremium — условия цифровой подписки.\n\nPRO: ⭐99 за 30 дней. PREMIUM: ⭐199 за 30 дней.\n\nПодписка в Telegram Stars автоматически продлевается каждые 30 дней. Чтобы отключить следующие списания, отправьте /cancel; доступ сохранится до конца оплаченного периода.\n\nДоступ включается только после подтверждения оплаты Telegram. Поддержка: @Husnijan_Axi или команда /paysupport.",
     "support": "Поддержка VKMuzPremium: @Husnijan_Axi. Укажите проблему и сведения о платеже; никогда не отправляйте токен бота или платёжные данные.",
 
     "invoice.title": "VKMUSICX {plan}",
@@ -36,13 +36,14 @@ export const BOT_TEXT = {
     "plan.none": "Активной подписки сейчас нет.",
     "renew.on": "включено",
     "renew.off": "отключено",
+    "recap.err.image": "Не удалось сохранить картинку.",
     "pay.unmatched": "Не удалось автоматически найти платёж. {support}",
     "pay.ok": "Оплата подтверждена. Подписка {plan} действует до {date}. Для отключения автопродления отправьте /cancel.",
 
     "start.buy": "{plan}: ⭐{stars} за 30 дней. Подписка продлевается автоматически каждые 30 дней. Отмена: /cancel.",
     "start.pay": "Оплатить — ⭐{stars}",
     "start.open": "Открыть Mini App",
-    "start.text": "VKMuzPremium: ищите и слушайте музыку в Mini App. Нет нужного трека — нажмите «Запросить трек», и мы добавим его в библиотеку.\n\nПодписки: PRO ⭐99 или PREMIUM ⭐299 за 30 дней. /terms — условия, /support — помощь.",
+    "start.text": "VKMuzPremium: ищите и слушайте музыку в Mini App. Нет нужного трека — нажмите «Запросить трек», и мы добавим его в библиотеку.\n\nПодписки: PRO ⭐99 или PREMIUM ⭐199 за 30 дней. /terms — условия, /support — помощь.",
 
     "admin.only": "Команда доступна только администраторам.",
     "admin.request": "🎵 Запрос на трек{id}{priority}\n«{query}»\nОт: {who}\n\nОтправьте аудиофайл в этот чат — бот опубликует его в канале и сообщит пользователю.",
@@ -112,7 +113,7 @@ export const BOT_TEXT = {
   },
 
   en: {
-    "terms": "VKMuzPremium — digital subscription terms.\n\nPRO: ⭐99 per 30 days. PREMIUM: ⭐299 per 30 days.\n\nA Telegram Stars subscription renews automatically every 30 days. To stop future charges, send /cancel; access stays active until the end of the paid period.\n\nAccess is enabled only after Telegram confirms the payment. Support: @Husnijan_Axi or the /paysupport command.",
+    "terms": "VKMuzPremium — digital subscription terms.\n\nPRO: ⭐99 per 30 days. PREMIUM: ⭐199 per 30 days.\n\nA Telegram Stars subscription renews automatically every 30 days. To stop future charges, send /cancel; access stays active until the end of the paid period.\n\nAccess is enabled only after Telegram confirms the payment. Support: @Husnijan_Axi or the /paysupport command.",
     "support": "VKMuzPremium support: @Husnijan_Axi. Describe the problem and the payment details; never send your bot token or payment data.",
 
     "invoice.title": "VKMUSICX {plan}",
@@ -131,13 +132,14 @@ export const BOT_TEXT = {
     "plan.none": "You have no active subscription right now.",
     "renew.on": "on",
     "renew.off": "off",
+    "recap.err.image": "Could not save the picture.",
     "pay.unmatched": "We could not match your payment automatically. {support}",
     "pay.ok": "Payment confirmed. Your {plan} subscription is active until {date}. Send /cancel to turn off auto-renewal.",
 
     "start.buy": "{plan}: ⭐{stars} per 30 days. The subscription renews automatically every 30 days. Cancel with /cancel.",
     "start.pay": "Pay — ⭐{stars}",
     "start.open": "Open Mini App",
-    "start.text": "VKMuzPremium: search and listen to music in the Mini App. Can't find a track? Tap “Request a track” and we will add it to the library.\n\nSubscriptions: PRO ⭐99 or PREMIUM ⭐299 per 30 days. /terms — terms, /support — help.",
+    "start.text": "VKMuzPremium: search and listen to music in the Mini App. Can't find a track? Tap “Request a track” and we will add it to the library.\n\nSubscriptions: PRO ⭐99 or PREMIUM ⭐199 per 30 days. /terms — terms, /support — help.",
 
     "admin.only": "This command is for administrators only.",
     "admin.request": "🎵 Track request{id}{priority}\n“{query}”\nFrom: {who}\n\nSend an audio file to this chat — the bot will publish it to the channel and notify the user.",
@@ -207,7 +209,7 @@ export const BOT_TEXT = {
   },
 
   uz: {
-    "terms": "VKMuzPremium — raqamli obuna shartlari.\n\nPRO: 30 kun uchun ⭐99. PREMIUM: 30 kun uchun ⭐299.\n\nTelegram Stars obunasi har 30 kunda avtomatik yangilanadi. Keyingi to'lovlarni o'chirish uchun /cancel yuboring; kirish to'langan davr oxirigacha saqlanadi.\n\nKirish faqat Telegram to'lovni tasdiqlagandan keyin yoqiladi. Yordam: @Husnijan_Axi yoki /paysupport buyrug'i.",
+    "terms": "VKMuzPremium — raqamli obuna shartlari.\n\nPRO: 30 kun uchun ⭐99. PREMIUM: 30 kun uchun ⭐199.\n\nTelegram Stars obunasi har 30 kunda avtomatik yangilanadi. Keyingi to'lovlarni o'chirish uchun /cancel yuboring; kirish to'langan davr oxirigacha saqlanadi.\n\nKirish faqat Telegram to'lovni tasdiqlagandan keyin yoqiladi. Yordam: @Husnijan_Axi yoki /paysupport buyrug'i.",
     "support": "VKMuzPremium yordam xizmati: @Husnijan_Axi. Muammo va to'lov tafsilotlarini yozing; bot tokenini yoki to'lov ma'lumotlarini hech qachon yubormang.",
 
     "invoice.title": "VKMUSICX {plan}",
@@ -226,13 +228,14 @@ export const BOT_TEXT = {
     "plan.none": "Hozir faol obunangiz yo'q.",
     "renew.on": "yoqilgan",
     "renew.off": "o'chirilgan",
+    "recap.err.image": "Rasmni saqlab bo'lmadi.",
     "pay.unmatched": "To'lovni avtomatik topib bo'lmadi. {support}",
     "pay.ok": "To'lov tasdiqlandi. {plan} obunasi {date} gacha amal qiladi. Avtomatik yangilanishni o'chirish uchun /cancel yuboring.",
 
     "start.buy": "{plan}: 30 kun uchun ⭐{stars}. Obuna har 30 kunda avtomatik yangilanadi. Bekor qilish: /cancel.",
     "start.pay": "To'lash — ⭐{stars}",
     "start.open": "Mini App'ni ochish",
-    "start.text": "VKMuzPremium: musiqani Mini App'da qidiring va tinglang. Kerakli trek yo'qmi — «Trek so'rash» tugmasini bosing, biz uni kutubxonaga qo'shamiz.\n\nObunalar: 30 kun uchun PRO ⭐99 yoki PREMIUM ⭐299. /terms — shartlar, /support — yordam.",
+    "start.text": "VKMuzPremium: musiqani Mini App'da qidiring va tinglang. Kerakli trek yo'qmi — «Trek so'rash» tugmasini bosing, biz uni kutubxonaga qo'shamiz.\n\nObunalar: 30 kun uchun PRO ⭐99 yoki PREMIUM ⭐199. /terms — shartlar, /support — yordam.",
 
     "admin.only": "Bu buyruq faqat administratorlar uchun.",
     "admin.request": "🎵 Trek so'rovi{id}{priority}\n«{query}»\nKimdan: {who}\n\nBu chatga audio fayl yuboring — bot uni kanalga joylab, foydalanuvchiga xabar beradi.",
