@@ -94,9 +94,9 @@ it("Premium в подарок: дни у получателя, не у дари�
   const { env } = setup(t);
   await api(env, "/api/me", ALICE); await api(env, "/api/me", BOB);
   const inv = await api(env, "/api/gift/invoice", ALICE, { kind: "premium", item: 30, username: "Bob_B" });
-  assert.equal(inv.body.stars, 299);
-  await pay(env, ALICE, `gf_${inv.body.orderId}`, 299, "g-p");
-  await pay(env, ALICE, `gf_${inv.body.orderId}`, 299, "g-p");
+  assert.equal(inv.body.stars, 199);
+  await pay(env, ALICE, `gf_${inv.body.orderId}`, 199, "g-p");
+  await pay(env, ALICE, `gf_${inv.body.orderId}`, 199, "g-p");
   const bob = (await api(env, "/api/me", BOB)).body;
   assert.equal(bob.plan, "premium");
   const left = bob.bonusUntil - Math.floor(Date.now() / 1000);

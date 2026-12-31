@@ -20,6 +20,13 @@
 
 <body>
 
+<div class="year-view" id="yearView" role="dialog" aria-modal="true" hidden>
+    <div class="yv-progress" id="yvProgress"></div>
+    <button class="yv-close" id="yvClose" type="button" aria-label="×">✕</button>
+    <div class="yv-slide" id="yvSlide"></div>
+    <div class="yv-tap yv-prev" id="yvPrev"></div>
+    <div class="yv-tap yv-next" id="yvNext"></div>
+</div>
 <div class="gift-viewer" id="giftViewer" role="dialog" aria-modal="true" hidden>
     <div class="gv-card">
         <div class="gv-stage" id="gvStage"><div class="gv-emoji" id="gvEmoji"></div></div>
@@ -122,6 +129,8 @@
 
         <!-- ГЛАВНАЯ -->
         <section class="view active" id="view-home" data-view="home">
+
+            <button class="year-banner" id="yearBanner" type="button" hidden></button>
 
             <div class="clean-banner" id="cleanBanner" hidden>
                 <span class="ad-label" data-i18n="ad.label"></span>
@@ -393,6 +402,11 @@
                 </div>
                 <div class="growth-count" id="familyStats"></div>
             </section>
+            <section class="block growth-card" id="yearCard" hidden>
+                <h2 id="yearCardTitle"></h2>
+                <p class="growth-text" data-i18n="year.card.text"></p>
+                <button class="primary-btn small" id="yearOpen" type="button" data-i18n="year.open"></button>
+            </section>
             <section class="block growth-card" id="giftCard">
                 <h2 data-i18n="family.gift.title"></h2>
                 <p class="growth-text" data-i18n="family.gift.text"></p>
@@ -480,7 +494,7 @@
                         <div class="plan-tag">PREMIUM</div>
                         <div class="old-price">⭐499</div>
                     </div>
-                    <div class="price"><span class="star">⭐</span>299 <small data-i18n="price.period"></small></div>
+                    <div class="price"><span class="star">⭐</span>199 <small data-i18n="price.period"></small></div>
                     <ul>
                         <li data-i18n="plan.premium.b1"></li>
                         <li data-i18n="plan.premium.b2"></li>
@@ -488,7 +502,7 @@
                         <li data-i18n="plan.premium.b4"></li>
                         <li data-i18n="plan.premium.b5"></li>
                     </ul>
-                    <button class="buy-btn premium-buy" data-plan="premium" data-price="299" data-i18n="plan.premium.btn"></button>
+                    <button class="buy-btn premium-buy" data-plan="premium" data-price="199" data-i18n="plan.premium.btn"></button>
 
                     <div class="perk-note">
                         <div class="perk-title" data-i18n="perk.title"></div>
@@ -507,10 +521,11 @@
                 <h2 data-i18n="packs.title"></h2>
                 <div class="pack-grid">
                     <div class="pack"><div class="pack-days" data-i18n="packs.d7"></div><button class="buy-btn" id="pack7" type="button" data-days="7"></button></div>
-                    <div class="pack"><div class="pack-days" data-i18n="packs.d30"></div><button class="buy-btn" id="pack30" type="button" data-plan="premium" data-price="299"></button></div>
+                    <div class="pack"><div class="pack-days" data-i18n="packs.d30"></div><button class="buy-btn" id="pack30" type="button" data-plan="premium" data-price="199"></button></div>
                     <div class="pack"><div class="pack-days" data-i18n="packs.d90"></div><button class="buy-btn" id="pack90" type="button" data-days="90"></button></div>
                 </div>
                 <p class="growth-text" data-i18n="packs.note"></p>
+                <button class="ghost-btn small" id="starsHelp" type="button" data-i18n="stars.btn"></button>
             </section>
 
             <section class="features" id="effects">
@@ -561,7 +576,10 @@
     <header class="np-top">
         <button class="icon-btn" id="npCollapse" type="button" data-i18n-aria="aria.collapse"><svg class="ico"><use href="#i-down"/></svg></button>
         <div class="np-top-title" data-i18n="np.title"></div>
-        <button class="icon-btn" id="npMore" type="button" data-i18n-aria="aria.more"><svg class="ico"><use href="#i-more"/></svg></button>
+        <div class="np-top-right">
+            <button class="icon-btn sleep-btn" id="npSleep" type="button" data-i18n-aria="sleep.aria">🌙</button>
+            <button class="icon-btn" id="npMore" type="button" data-i18n-aria="aria.more"><svg class="ico"><use href="#i-more"/></svg></button>
+        </div>
     </header>
 
     <div class="np-scroll">

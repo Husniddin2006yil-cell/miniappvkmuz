@@ -42,7 +42,7 @@ function pay(env, user, payload, amount, charge, extra = {}) {
 async function buyPremium(env, user, charge, extra = {}) {
   const inv = await api(env, "/api/create-invoice", user, { plan: "premium" });
   assert.equal(inv.status, 200);
-  await pay(env, user, inv.body.orderId, 299, charge, { is_recurring: true, is_first_recurring: true, subscription_expiration_date: Math.floor(Date.now() / 1000) + 30 * DAY, ...extra });
+  await pay(env, user, inv.body.orderId, 199, charge, { is_recurring: true, is_first_recurring: true, subscription_expiration_date: Math.floor(Date.now() / 1000) + 30 * DAY, ...extra });
 }
 
 it("бонусные дни дают PREMIUM и складываются; дубль события не начисляется", async t => {
@@ -144,11 +144,11 @@ it("реферал: нужен Start нового пользователя и 1 
   assert.ok(left > 14.9 * DAY && left <= 15 * DAY + 5);
   assert.ok(tg.calls.some(c => c.method === "sendMessage" && c.payload.chat_id === 1001 && /🎁/.test(c.payload.text)));
   // повторное уведомление Telegram о том же платеже (другой update_id) не даёт вторую награду
-  await pay(env, CARL, (get(db, "SELECT order_id FROM orders WHERE tg_user_id = '1003'")).order_id, 299, "chg-1", { is_first_recurring: true, is_recurring: true });
+  await pay(env, CARL, (get(db, "SELECT order_id FROM orders WHERE tg_user_id = '1003'")).order_id, 199, "chg-1", { is_first_recurring: true, is_recurring: true });
   assert.equal(get(db, "SELECT COUNT(*) n FROM premium_grants WHERE source = 'referral'").n, 1);
   assert.equal((await api(env, "/api/referral", ALICE)).body.bonusUntil, info.bonusUntil, "дни не должны удлиниться");
   // автопродление (не первая оплата) награды не даёт
-  await pay(env, CARL, get(db, "SELECT order_id FROM orders WHERE tg_user_id = '1003'").order_id, 299, "chg-renew", { is_recurring: true, is_first_recurring: false, subscription_expiration_date: Math.floor(Date.now() / 1000) + 60 * DAY });
+  await pay(env, CARL, get(db, "SELECT order_id FROM orders WHERE tg_user_id = '1003'").order_id, 199, "chg-renew", { is_recurring: true, is_first_recurring: false, subscription_expiration_date: Math.floor(Date.now() / 1000) + 60 * DAY });
   assert.equal(get(db, "SELECT COUNT(*) n FROM premium_grants WHERE source = 'referral'").n, 1);
 });
 
@@ -172,7 +172,7 @@ it("реферал: себя пригласить нельзя, существу
 it("пакеты 7/90 дней: счёт без подписки, PREMIUM-бонус, дубль не удваивает, старые платежи не затронуты", async t => {
   const { env, db, tg } = setup(t, { PACK7_STARS: "50" });
   const me = (await api(env, "/api/me", ALICE)).body;
-  assert.deepEqual(me.packs, { 7: { stars: 50 }, 30: { stars: 299 }, 90: { stars: 749 } });
+  assert.deepEqual(me.packs, { 7: { stars: 50 }, 30: { stars: 199 }, 90: { stars: 749 } });
   assert.deepEqual(me.firstOffer, { 7: 15 }, "первая покупка — акция 15 ⭐");
   assert.equal((await api(env, "/api/pack-invoice", ALICE, { days: 30 })).status, 409);
   const inv = await api(env, "/api/pack-invoice", ALICE, { days: 7 });
@@ -256,7 +256,7 @@ it("админ-панель: только для администратора; �
   const stats = (await api(env, "/api/admin/stats", ADMIN)).body;
   assert.equal(stats.users.total, 2);
   assert.equal(stats.premium.paidPremium, 1);
-  assert.equal(stats.revenue.stars, 299);
+  assert.equal(stats.revenue.stars, 199);
   assert.equal(stats.content.tracks, 4);
   const list = (await api(env, "/api/admin/premium", ADMIN)).body.users;
   assert.equal(list.length, 1);
@@ -356,7 +356,7 @@ it("Premium (Stars или бонусные дни) скрывает всю ре�
   assert.equal(inv.status, 200);
   assert.equal((await api(env, "/api/me", ALICE)).body.plan, "free", "счёт создан, но не оплачен");
   assert.equal((await api(env, "/api/ads/feed", ALICE)).body.ad.title, "A");
-  await pay(env, ALICE, inv.body.orderId, 299, "stars-1", { is_recurring: true, is_first_recurring: true, subscription_expiration_date: now + 30 * DAY });
+  await pay(env, ALICE, inv.body.orderId, 199, "stars-1", { is_recurring: true, is_first_recurring: true, subscription_expiration_date: now + 30 * DAY });
   assert.equal((await api(env, "/api/me", ALICE)).body.plan, "premium");
   assert.equal((await api(env, "/api/ads/feed", ALICE)).body.ad, null);
   // подписка истекла → обычный режим

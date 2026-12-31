@@ -670,6 +670,56 @@ await scenario("Подарки: каталог, выбор, счёт; получ
   } finally { await h.close(); }
 });
 
+await scenario("Мой год: итоги историями, картинка, таймер сна, как купить Stars", async () => {
+  const h = await startHarness({ tracks: 3 });
+  try {
+    const d = new Date();
+    const year = d.getUTCMonth() === 0 ? d.getUTCFullYear() - 1 : d.getUTCFullYear();
+    const base = Date.UTC(year, 0, 1) / 1000 + 120 * 86_400 + 20 * 3600;
+    const ins = h.db.sqlite.prepare("INSERT INTO listen_events (tg_user_id, track_id, played_at, seconds) VALUES ('777', ?, ?, ?)");
+    for (let i = 0; i < 6; i++) ins.run(1 + (i % 2), base + i * 3600, 200);
+    const { page, errors } = await openApp(browser, h);
+    await page.addInitScript(() => {});
+    await page.waitForSelector("#homeList .track-row");
+    // имитируем сезон: показываем вход принудительно
+    await page.evaluate(() => { document.getElementById("yearCard").hidden = false; document.getElementById("yearBanner").hidden = false; });
+    await page.click("#yearBanner");
+    await page.waitForSelector("#yearView:not([hidden]) .yv-content");
+    assert.match(await page.textContent("#yvSlide"), /Мой/);
+    await page.click("#yvNext");
+    await page.waitForFunction(() => /минут/.test(document.getElementById("yvSlide").textContent));
+    assert.match(await page.textContent("#yvSlide .yv-big"), /^20$/);
+    await shot(page, "39-year-minutes");
+    for (let i = 0; i < 4; i++) await page.click("#yvNext");
+    await page.waitForSelector("#yvSlide .yv-preview");
+    await shot(page, "40-year-share");
+    await page.evaluate(() => { window.__story = []; window.Telegram.WebApp.shareToStory = (u, p) => window.__story.push([u, p]); });
+    await page.click("#yvSlide .primary-btn", { force: true });
+    await page.waitForFunction(() => window.__story.length === 1, null, { timeout: 8000 }).catch(async e => { throw new Error("toast=" + await page.textContent("#toast") + " " + e.message); });
+    assert.match(await page.evaluate(() => window.__story[0][0]), /\/year-card\/[0-9a-f]{24}\.jpg$/);
+    assert.equal(h.db.sqlite.prepare("SELECT COUNT(*) n FROM recap_images").get().n, 1);
+    await page.click("#yvClose");
+    // таймер сна
+    await page.evaluate(() => { document.getElementById("homeList").querySelector(".track-row").click(); });
+    await page.waitForTimeout(500);
+    await page.evaluate(() => document.getElementById("npSleep").click());
+    await page.waitForSelector(".sheet .sleep-list");
+    await page.click(".sheet .sleep-list .action-row");
+    await page.waitForFunction(() => document.getElementById("npSleep").classList.contains("on"));
+    await page.evaluate(() => document.getElementById("npSleep").click());
+    await page.waitForSelector(".sheet .sleep-list .danger");
+    await page.click(".sheet .sleep-list .danger");
+    await page.waitForFunction(() => !document.getElementById("npSleep").classList.contains("on"));
+    // как купить Stars
+    await page.click('.nav-btn[data-go="premium"]');
+    await page.click("#starsHelp");
+    await page.waitForSelector(".sheet .stars-help");
+    assert.match(await page.textContent(".sheet .stars-help"), /PremiumBot/);
+    await shot(page, "41-stars-help");
+    assert.deepEqual(errors.filter(e => !/Failed to load resource/.test(e)), []);
+  } finally { await h.close(); }
+});
+
 await scenario("Bir oila: живой фон меняет цвет сам и не мешает кликам", async () => {
   const h = await startHarness({ tracks: 3 });
   try {
