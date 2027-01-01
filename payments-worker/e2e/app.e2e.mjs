@@ -720,6 +720,15 @@ await scenario("Мой год: итоги историями, картинка, 
   } finally { await h.close(); }
 });
 
+await scenario("Свайп вниз не сворачивает мини-приложение (вертикальные свайпы выключены)", async () => {
+  const h = await startHarness({ tracks: 3 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    assert.equal(await page.evaluate(() => window.__swipesOff === true), true);
+  } finally { await h.close(); }
+});
+
 await scenario("Bir oila: живой фон меняет цвет сам и не мешает кликам", async () => {
   const h = await startHarness({ tracks: 3 });
   try {

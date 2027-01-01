@@ -101,7 +101,7 @@ export async function openApp(browser, harness, { user = { id: 777, first_name: 
     window.Telegram = { WebApp: {
       initData, initDataUnsafe: { user, start_param: startParam },
       openTelegramLink(url) { window.__links.push(url); },
-      ready() {}, expand() {}, setHeaderColor() {}, setBackgroundColor() {},
+      ready() {}, expand() {}, disableVerticalSwipes() { window.__swipesOff = true; }, setHeaderColor() {}, setBackgroundColor() {},
       HapticFeedback: { impactOccurred() {} },
       BackButton: { show() {}, hide() {}, onClick() {} },
       showPopup(params, cb) { window.__popups.push(params); setTimeout(() => cb && cb("ok"), 0); },
