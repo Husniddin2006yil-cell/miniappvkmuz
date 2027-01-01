@@ -441,9 +441,78 @@ function renderProfile() {
 // Навигация
 // ---------------------------------------------------------------------------
 
+$("footYear").textContent = String(new Date().getFullYear());
+
+// Ошибки клиента: только счётчик (без текста и личных данных), максимум 5 за сеанс.
+let clientErrors = 0;
+function reportClientError() {
+    if (clientErrors >= 5) return;
+    clientErrors++;
+    track("client_error");
+}
+window.addEventListener("error", event => { if (!event.target || event.target === window) reportClientError(); });
+window.addEventListener("unhandledrejection", reportClientError);
+
 function track(event, extra = {}) {
     if (!state.online || !tg?.initData) return;
     api("/api/track", { event, ...extra }).catch(() => {});
+}
+
+// ---------------------------------------------------------------------------
+// Вкусы: выбор жанров при первом входе (и позже во вкладке «Семья»)
+// ---------------------------------------------------------------------------
+let tasteState = { tags: [], onboarded: true, notify: true };
+let tasteChoice = new Set();
+
+async function loadPrefs() {
+    if (!state.online || !tg?.initData) return tasteState;
+    try { tasteState = await api("/api/prefs"); } catch { /* не критично */ }
+    return tasteState;
+}
+
+function openTaste() {
+    tasteChoice = new Set(tasteState.tags);
+    const box = $("tasteChips");
+    box.replaceChildren();
+    for (const tag of DISC_TAGS) {
+        const chip = el("button", `chip${tasteChoice.has(tag) ? " active" : ""}`, t(`tag.${tag}`));
+        chip.type = "button";
+        chip.addEventListener("click", () => {
+            if (tasteChoice.has(tag)) tasteChoice.delete(tag);
+            else if (tasteChoice.size < 6) tasteChoice.add(tag);
+            chip.classList.toggle("active", tasteChoice.has(tag));
+        });
+        box.append(chip);
+    }
+    $("tasteView").hidden = false;
+}
+
+async function closeTaste(save) {
+    $("tasteView").hidden = true;
+    const tags = save ? [...tasteChoice] : tasteState.tags;
+    track(save && tags.length ? "onboard_done" : "onboard_skip");
+    try {
+        tasteState = await api("/api/prefs", { set: true, tags, onboarded: true });
+        for (const key of Object.keys(discLoaded)) delete discLoaded[key];
+        if (state.view === "home") loadDiscover(true);
+    } catch { /* не критично */ }
+}
+
+$("tasteDone").addEventListener("click", () => closeTaste(true));
+$("tasteSkip").addEventListener("click", () => closeTaste(false));
+$("tasteOpen").addEventListener("click", openTaste);
+$("notifyToggle").addEventListener("change", async event => {
+    const notify = event.target.checked;
+    try { tasteState = await api("/api/prefs", { set: true, notify }); } catch { event.target.checked = !notify; }
+});
+
+async function maybeOnboard() {
+    const prefs = await loadPrefs();
+    if (prefs.onboarded) return;
+    // ждём, пока закончится новогодняя заставка
+    const intro = $("nyIntro");
+    for (let i = 0; i < 60 && intro && !intro.hidden; i++) await new Promise(r => setTimeout(r, 500));
+    openTaste();
 }
 
 function showView(name) {
@@ -453,7 +522,7 @@ function showView(name) {
     window.scrollTo({ top: 0 });
     if (name === "library") refreshLibrary();
     if (name === "premium") { loadMe(); loadGrowth(); track("premium_view"); }
-    if (name === "family") { loadFamily(); loadGifts(); track("family_view"); }
+    if (name === "family") { loadPrefs().then(p => { $("notifyToggle").checked = p.notify; }); loadFamily(); loadGifts(); track("family_view"); }
     if (name === "home") { loadHome(); loadAdBanner(); }
     if (name === "admin") loadAdmin();
 }
@@ -2448,7 +2517,7 @@ function updateMediaSession() {
         navigator.mediaSession.metadata = new MediaMetadata({
             title: track.title,
             artist: track.performer || "",
-            album: "VKMUSICX",
+            album: "Bir oila",
             artwork
         });
     } catch { /* не критично */ }
@@ -2653,19 +2722,12 @@ async function loadStats() {
     } catch { /* не критично */ }
 }
 
-async function loadReferral() {
-    $("refLink").value = refLink();
-    $("refDesc").textContent = t("ref.desc", { days: 15 });
-    if (!state.online || !tg?.initData) return;
-    try {
-        const r = await api("/api/referral");
-        $("refDesc").textContent = t("ref.desc", { days: r.rewardDays });
-        $("refStats").textContent = t("ref.stats", { n: r.invited, p: r.pending, d: r.rewardedDays });
-    } catch { /* не критично */ }
+// Приглашения живут во вкладке «Семья»; на странице Premium — только короткая подсказка со ссылкой туда.
+function loadReferral() {
+    $("refDesc").textContent = t("ref.short", { days: 15 });
 }
 
-$("refShare").addEventListener("click", () => { track("invite_share"); openTelegramShare(refLink(), t("ref.text")); });
-$("refCopy").addEventListener("click", () => copyText(refLink()));
+$("refGoFamily").addEventListener("click", () => showView("family"));
 
 // ---------------------------------------------------------------------------
 // Вкладка «Семья»: серия дней, приглашение друзей
@@ -3457,8 +3519,18 @@ function renderAdminTrends(data) {
     const funnel = [
         [t("admin.funnel.view"), f.premiumView], [t("admin.funnel.sheet"), f.premiumSheet],
         [t("admin.funnel.click"), f.planClick], [t("admin.funnel.paid"), f.paid],
-        [t("admin.funnel.invite"), f.inviteShare], [t("admin.funnel.family"), f.familyView]
+        [t("admin.funnel.invite"), f.inviteShare], [t("admin.funnel.family"), f.familyView],
+        [t("admin.funnel.errors"), f.clientErrors || 0]
     ];
+    if (data.retention) {
+        box.append(el("div", "stat-label trend-gap", t("admin.trends.retention")));
+        for (const k of ["d1", "d7", "d30"]) {
+            const r = data.retention[k];
+            const row = el("div", "admin-row");
+            row.append(el("span", "admin-name", k.toUpperCase()), el("span", "admin-meta", r.rate === null ? "—" : `${r.rate}% (${r.kept}/${r.n})`));
+            box.append(row);
+        }
+    }
     box.append(el("div", "stat-label trend-gap", t("admin.trends.funnel")));
     for (const [label, value] of funnel) {
         const row = el("div", "admin-row");
@@ -3608,6 +3680,7 @@ async function boot() {
     loadHome();
     loadAdBanner();
     openStartParam();
+    maybeOnboard();
 }
 
 boot();

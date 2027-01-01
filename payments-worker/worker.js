@@ -9,6 +9,7 @@ import { queryVariants } from "./translit.js";
 import { adminTrends, claimStreak, recordActivity, streakInfo, trackEvent } from "./stats.js";
 import { createGifts, isGiftPayload } from "./gifts.js";
 import { createRecap } from "./recap.js";
+import { createEngage } from "./engage.js";
 import { findCoverUrl, isAllowedCoverUrl } from "./covers.js";
 
 const PLANS = {
@@ -336,7 +337,7 @@ async function handleMessage(env, message) {
   const text = message.text.trim();
   const command = text.split(/\s+/, 1)[0].split("@")[0].toLowerCase();
   const userId = String(message.from.id);
-  const isKnownCommand = ["/requests", "/terms", "/support", "/paysupport", "/cancel", "/plan"].includes(command);
+  const isKnownCommand = ["/requests", "/terms", "/support", "/paysupport", "/cancel", "/plan", "/stop", "/notify"].includes(command);
   const startMatch = text.match(/^\/start(?:@\w+)?(?:\s+(.+))?$/i);
   if (!isKnownCommand && !startMatch) return;
 
@@ -354,6 +355,12 @@ async function handleMessage(env, message) {
   if (command === "/requests") {
     if (isAdmin(env, userId)) await listOpenRequests(env, message.chat.id, lang);
     else await send(tr(lang, "admin.only"));
+    return;
+  }
+  if (command === "/stop" || command === "/notify") {
+    const on = command === "/notify";
+    await E.setNotify(env, userId, on);
+    await send(tr(lang, on ? "notify.on" : "notify.off"));
     return;
   }
   if (command === "/terms") {
@@ -1091,7 +1098,7 @@ async function searchAllSources(env, origin, rawQuery, rawOffset = 0) {
   const localRows = results[0].status === "fulfilled" ? results[0].value : [];
   const localHasMore = localRows.length > SEARCH_LIMIT;
   const localPage = localRows.slice(0, SEARCH_LIMIT);
-  const local = localPage.map(track => ({ ...track, source: "VKMuzicX" }));
+  const local = localPage.map(track => ({ ...track, source: "Bir oila" }));
   const external = [];
   const audius = results[1];
   const sources = {
@@ -1130,7 +1137,8 @@ async function handleExternalPlay(env, origin, body) {
 
 const GF = createGifts({ UserError, tr, telegramApi, getUserLang, grantPremiumDays: (...a) => G.grantPremiumDays(...a), bonusUntil: (...a) => G.bonusUntil(...a), formatDate, premiumPrice: (env, days) => (days === 30 ? PLANS.premium.stars : packPrices(env)[days]) });
 const RC = createRecap({ UserError, tr, publicTracks, TRACK_COLUMNS, cleanTrackText });
-const D = createDiscover({ publicTracks, TRACK_COLUMNS });
+const E = createEngage({ telegramApi, getUserLang, botText: tr });
+const D = createDiscover({ publicTracks, TRACK_COLUMNS, getTasteTags: (env, userId) => E.getPrefs(env, userId).then(p => p.tags) });
 const G = createGrowth({ UserError, tr, telegramApi, safeEqual, getUserLang, isAdmin, publicTracks, TRACK_COLUMNS, formatDate, today, cleanTrackText });
 
 async function buildMe(env, auth, lang) {
@@ -1445,6 +1453,10 @@ async function handleMiniAppApi(request, env, url) {
       await saveUserLang(env, auth.userId, chosen, true);
       return reply({ ok: true, lang: chosen });
     }
+    case "/api/prefs": {
+      if (body.set) return reply(await E.setPrefs(env, auth.userId, { tags: body.tags, onboarded: body.onboarded, notify: body.notify }));
+      return reply(await E.getPrefs(env, auth.userId));
+    }
     case "/api/discover": return reply(await D.discover(env, origin, auth.userId, body));
     case "/api/admin/tags": {
       G.requireAdmin(env, auth.userId, lang);
@@ -1538,7 +1550,7 @@ async function handleMiniAppApi(request, env, url) {
 }
 
 const MINI_APP_ROUTES = new Set([
-  "/api/me", "/api/settings", "/api/search", "/api/ia/search", "/api/yt/search", "/api/discover", "/api/admin/tags", "/api/external/play", "/api/tracks", "/api/play", "/api/download",
+  "/api/me", "/api/settings", "/api/prefs", "/api/search", "/api/ia/search", "/api/yt/search", "/api/discover", "/api/admin/tags", "/api/external/play", "/api/tracks", "/api/play", "/api/download",
   "/api/favorites", "/api/playlists", "/api/request", "/api/status", "/api/create-invoice", "/api/cancel",
   "/api/pack-invoice", "/api/listen", "/api/stats", "/api/referral", "/api/track", "/api/family", "/api/year", "/api/year/image", "/api/gifts", "/api/gift/lookup", "/api/gift/invoice", "/api/gift/seen", "/api/gift/transfer", "/api/streak/claim", "/api/admin/trends",
   "/api/ads/status", "/api/ads/start", "/api/ads/complete", "/api/ads/feed", "/api/ads/event",
@@ -1640,6 +1652,9 @@ async function handleAdmin(request, env, url) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(E.runNotifications(env).catch(error => console.error("Notifications failed", error?.message || "unknown")));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });

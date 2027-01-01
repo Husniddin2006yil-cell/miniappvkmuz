@@ -17,6 +17,12 @@ export function normalizeLang(code) {
 
 export const BOT_TEXT = {
   ru: {
+    "notify.open": "Открыть «Одну семью»",
+    "notify.expiry": "⏳ Ваш Premium заканчивается {date}. Продлить можно в приложении — там же 7, 30 и 90 дней.\n\nОтключить такие сообщения: /stop",
+    "notify.weekly": "🎧 Ваша неделя: {minutes} мин музыки. Чаще всего звучало «{track}». В библиотеке появилось {fresh} новых треков.\n\nОтключить такие сообщения: /stop",
+    "notify.weekly_nofresh": "🎧 Ваша неделя: {minutes} мин музыки. Чаще всего звучало «{track}».\n\nОтключить такие сообщения: /stop",
+    "notify.off": "Хорошо, больше не пишу. Включить обратно: /notify",
+    "notify.on": "Готово, уведомления включены. Отключить: /stop",
     "terms": "VKMuzPremium — условия цифровой подписки.\n\nPRO: ⭐99 за 30 дней. PREMIUM: ⭐199 за 30 дней.\n\nПодписка в Telegram Stars автоматически продлевается каждые 30 дней. Чтобы отключить следующие списания, отправьте /cancel; доступ сохранится до конца оплаченного периода.\n\nДоступ включается только после подтверждения оплаты Telegram. Поддержка: @Husnijan_Axi или команда /paysupport.",
     "support": "Поддержка VKMuzPremium: @Husnijan_Axi. Укажите проблему и сведения о платеже; никогда не отправляйте токен бота или платёжные данные.",
 
@@ -113,6 +119,12 @@ export const BOT_TEXT = {
   },
 
   en: {
+    "notify.open": "Open One Family",
+    "notify.expiry": "⏳ Your Premium ends on {date}. You can renew in the app: 7, 30 and 90 days.\n\nStop these messages: /stop",
+    "notify.weekly": "🎧 Your week: {minutes} min of music. Most played: “{track}”. {fresh} new tracks were added to the library.\n\nStop these messages: /stop",
+    "notify.weekly_nofresh": "🎧 Your week: {minutes} min of music. Most played: “{track}”.\n\nStop these messages: /stop",
+    "notify.off": "Okay, I will not write again. Turn back on: /notify",
+    "notify.on": "Done, notifications are on. Turn off: /stop",
     "terms": "VKMuzPremium — digital subscription terms.\n\nPRO: ⭐99 per 30 days. PREMIUM: ⭐199 per 30 days.\n\nA Telegram Stars subscription renews automatically every 30 days. To stop future charges, send /cancel; access stays active until the end of the paid period.\n\nAccess is enabled only after Telegram confirms the payment. Support: @Husnijan_Axi or the /paysupport command.",
     "support": "VKMuzPremium support: @Husnijan_Axi. Describe the problem and the payment details; never send your bot token or payment data.",
 
@@ -209,6 +221,12 @@ export const BOT_TEXT = {
   },
 
   uz: {
+    "notify.open": "«Bir oila»ni ochish",
+    "notify.expiry": "⏳ Premium {date} kuni tugaydi. Ilovada uzaytirishingiz mumkin: 7, 30 va 90 kun.\n\nBunday xabarlarni o'chirish: /stop",
+    "notify.weekly": "🎧 Haftangiz: {minutes} daqiqa musiqa. Eng ko'p «{track}» tinglandi. Kutubxonaga {fresh} ta yangi trek qo'shildi.\n\nBunday xabarlarni o'chirish: /stop",
+    "notify.weekly_nofresh": "🎧 Haftangiz: {minutes} daqiqa musiqa. Eng ko'p «{track}» tinglandi.\n\nBunday xabarlarni o'chirish: /stop",
+    "notify.off": "Xo'p, endi yozmayman. Qayta yoqish: /notify",
+    "notify.on": "Tayyor, xabarlar yoqildi. O'chirish: /stop",
     "terms": "VKMuzPremium — raqamli obuna shartlari.\n\nPRO: 30 kun uchun ⭐99. PREMIUM: 30 kun uchun ⭐199.\n\nTelegram Stars obunasi har 30 kunda avtomatik yangilanadi. Keyingi to'lovlarni o'chirish uchun /cancel yuboring; kirish to'langan davr oxirigacha saqlanadi.\n\nKirish faqat Telegram to'lovni tasdiqlagandan keyin yoqiladi. Yordam: @Husnijan_Axi yoki /paysupport buyrug'i.",
     "support": "VKMuzPremium yordam xizmati: @Husnijan_Axi. Muammo va to'lov tafsilotlarini yozing; bot tokenini yoki to'lov ma'lumotlarini hech qachon yubormang.",
 

@@ -16,6 +16,10 @@ CLEANADS_PLACEMENT_ID = "pl_Ycbo7Gagbhf0"
 CLEANADS_BANNER_PLACEMENT_ID = "pl_nCUhrHfu2LRU"
 # Прослушивание безлимитно для всех (лимитов на плеер нет).
 
+# Уведомления бота проверяются каждые 30 минут; отправка включается только переменной NOTIFY_ENABLED=1.
+[triggers]
+crons = ["*/30 * * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "vkmuzpremium_stars"

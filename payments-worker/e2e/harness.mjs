@@ -85,7 +85,8 @@ export async function startHarness({ extraEnv = {}, tracks = 3 } = {}) {
 }
 
 // Подставляет Telegram.WebApp в страницу до загрузки скриптов приложения.
-export async function openApp(browser, harness, { user = { id: 777, first_name: "Test", language_code: "ru" }, context: existing, startParam = "", adsStub = false, ny = false } = {}) {
+export async function openApp(browser, harness, { user = { id: 777, first_name: "Test", language_code: "ru" }, context: existing, startParam = "", adsStub = false, ny = false, onboarded = true } = {}) {
+  if (onboarded) harness.db.sqlite.prepare("INSERT OR IGNORE INTO user_prefs (tg_user_id, tags, onboarded, notify, updated_at) VALUES (?, '', 1, 1, 1)").run(String(user.id));
   const context = existing || await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: [] });
   harness.trackContext?.(context);
   const initData = await signedInitData(user);

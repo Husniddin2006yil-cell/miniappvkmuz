@@ -69,7 +69,7 @@ test("/api/search merges the local library with Audius, deduplicates, and isolat
   const body = await response.json();
   assert.deepEqual(body.sources, { library: "ok", audius: "ok" });
   assert.equal(body.tracks.length, 3, "duplicate title and artist is shown only once; local tracks remain in the list");
-  assert.deepEqual(body.tracks.map(track => track.source).sort(), ["Audius", "Audius", "VKMuzicX"].sort());
+  assert.deepEqual(body.tracks.map(track => track.source).sort(), ["Audius", "Audius", "Bir oila"].sort());
   const audiusTracks = body.tracks.filter(track => track.external);
   assert.equal(audiusTracks.length, 2);
   assert.ok(audiusTracks.every(track => track.licenseUrl === "https://audius.org/open-music-license.pdf"));
