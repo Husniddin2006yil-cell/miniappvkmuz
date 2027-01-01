@@ -31,6 +31,8 @@ if (tg) {
     try {
         tg.ready();
         tg.expand();
+        // Свайп вниз по списку не должен сворачивать/закрывать мини-приложение (закрыть можно за шапку или кнопкой).
+        tg.disableVerticalSwipes?.();
         tg.setHeaderColor?.("#121212");
         tg.setBackgroundColor?.("#121212");
     } catch { /* старые версии Telegram */ }

@@ -37,6 +37,8 @@ html {
     scroll-behavior: smooth;
 }
 
+html { overscroll-behavior-y: none; }
+
 body {
     min-height: 100vh;
     color: var(--text);
