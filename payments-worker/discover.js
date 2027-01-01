@@ -15,7 +15,7 @@ export function parseTags(text) {
   return [...found];
 }
 
-export function createDiscover({ publicTracks, TRACK_COLUMNS }) {
+export function createDiscover({ publicTracks, TRACK_COLUMNS, getTasteTags = async () => [] }) {
   const marks = ids => ids.map(() => "?").join(",");
 
   async function hydrate(env, origin, ids) {
@@ -42,7 +42,18 @@ export function createDiscover({ publicTracks, TRACK_COLUMNS }) {
     const mine = (await env.DB.prepare(
       "SELECT track_id AS id, COUNT(*) AS n FROM listen_events WHERE tg_user_id = ? AND played_at > ? GROUP BY track_id ORDER BY n DESC, MAX(id) DESC LIMIT 60"
     ).bind(userId, nowSec() - 90 * DAY).all()).results || [];
-    if (!mine.length) return { ids: await weeklyTop(env), personal: false };
+    const taste = await getTasteTags(env, userId).catch(() => []);
+    if (!mine.length) {
+      if (!taste.length) return { ids: await weeklyTop(env), personal: false };
+      // Новичок без истории: треки выбранных жанров, каждый день в другом порядке.
+      const rows = (await env.DB.prepare(
+        `SELECT DISTINCT track_id AS id FROM track_tags WHERE tag IN (${marks(taste)}) AND track_id IN (SELECT id FROM tracks WHERE hidden = 0) ORDER BY track_id DESC LIMIT 200`
+      ).bind(...taste).all()).results || [];
+      const day = Math.floor(nowSec() / DAY);
+      const mixed = rows.map(r => Number(r.id)).sort((a, b) => ((a * 2654435761 + day * 40503) % 1009) - ((b * 2654435761 + day * 40503) % 1009));
+      if (mixed.length) return { ids: mixed.slice(0, LIMIT), personal: true };
+      return { ids: await weeklyTop(env), personal: false };
+    }
     const played = new Map(mine.map(r => [Number(r.id), Number(r.n)]));
     const score = new Map();
     const add = (id, value) => score.set(id, (score.get(id) || 0) + value);
@@ -78,6 +89,11 @@ export function createDiscover({ publicTracks, TRACK_COLUMNS }) {
     for (const tag of tags) {
       const rows = (await env.DB.prepare("SELECT track_id AS id FROM track_tags WHERE tag = ? ORDER BY track_id DESC LIMIT 30").bind(tag.tag).all()).results || [];
       for (const r of rows) add(Number(r.id), 1);
+    }
+    // выбранные при входе жанры тоже влияют на подборку
+    for (const tag of taste) {
+      const rows = (await env.DB.prepare("SELECT track_id AS id FROM track_tags WHERE tag = ? ORDER BY track_id DESC LIMIT 20").bind(tag).all()).results || [];
+      for (const r of rows) add(Number(r.id), 0.8);
     }
 
     // уже заслушанное — ниже, новое — выше

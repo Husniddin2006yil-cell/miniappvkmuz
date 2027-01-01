@@ -2,7 +2,7 @@
 const DAY = 86_400;
 export const STREAK_DAYS = 7;
 export const STREAK_REWARD_DAYS = 2;
-const EVENTS = new Set(["premium_view", "premium_sheet", "premium_plan_click", "invite_share", "family_view", "search_miss", "year_open"]);
+const EVENTS = new Set(["premium_view", "premium_sheet", "premium_plan_click", "invite_share", "family_view", "search_miss", "year_open", "client_error", "onboard_done", "onboard_skip"]);
 
 export const dayNumber = (seconds = Math.floor(Date.now() / 1000)) => Math.floor(seconds / DAY);
 
@@ -45,9 +45,20 @@ export async function adminTrends(env, days = 14) {
   const freshMap = byDay(fresh);
   const series = [];
   for (let d = from; d <= today; d++) series.push({ day: d, active: activeMap.get(d) || 0, fresh: freshMap.get(d) || 0 });
+  const retention = {};
+  for (const k of [1, 7, 30]) {
+    const row = await env.DB.prepare(
+      `SELECT COUNT(*) AS n, COALESCE(SUM(EXISTS(SELECT 1 FROM user_activity a WHERE a.tg_user_id = u.tg_user_id AND a.day = CAST(u.first_seen / 86400 AS INTEGER) + ?1)), 0) AS kept
+       FROM app_users u WHERE CAST(u.first_seen / 86400 AS INTEGER) BETWEEN ?2 AND ?3`
+    ).bind(k, today - k - 13, today - k).first();
+    const n = Number(row?.n || 0);
+    const kept = Number(row?.kept || 0);
+    retention[`d${k}`] = { n, kept, rate: n ? Math.round((kept / n) * 100) : null };
+  }
   const funnel = Object.fromEntries((events.results || []).map(row => [row.name, Number(row.n)]));
   return {
     series,
+    retention,
     topTracks: (tracks.results || []).map(r => ({ id: Number(r.id), title: r.title, performer: r.performer, plays: Number(r.n) })),
     topArtists: (artists.results || []).map(r => ({ name: r.name, plays: Number(r.n) })),
     funnel: {
@@ -57,6 +68,9 @@ export async function adminTrends(env, days = 14) {
       paid: Number(paid?.n || 0),
       inviteShare: funnel.invite_share || 0,
       familyView: funnel.family_view || 0,
+      clientErrors: funnel.client_error || 0,
+      onboardDone: funnel.onboard_done || 0,
+      onboardSkip: funnel.onboard_skip || 0,
     },
     missed: (missed.results || []).map(r => ({ query: r.query, count: Number(r.n) })),
   };

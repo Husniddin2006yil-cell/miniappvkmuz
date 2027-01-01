@@ -2419,3 +2419,21 @@ body {
 .yv-slide { pointer-events: none; }
 .yv-slide .yv-actions, .yv-slide .yv-actions * { pointer-events: auto; }
 .yv-slide { z-index: 3; }
+
+
+/* Компактная радио-карточка: треки на главной видны уже на первом экране */
+.hero.radio { padding: 14px 16px 12px; }
+.hero.radio h1 { margin-top: 8px; font-size: 24px; }
+.radio-play.orb { width: 116px; height: 116px; margin: 12px auto 8px; box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.07), 0 0 0 14px rgba(255, 255, 255, 0.035), 0 12px 36px rgba(255, 79, 154, 0.4), 0 0 50px rgba(139, 92, 246, 0.4); }
+.hero.radio p { margin: 4px 0 8px; }
+.mood-row { padding-bottom: 8px; margin-bottom: -4px; }
+
+
+/* Выбор любимых жанров при первом входе */
+.taste-view { position: fixed; inset: 0; z-index: 1900; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(8, 5, 18, 0.92); }
+.taste-view[hidden] { display: none; }
+.taste-box { width: 100%; max-width: 420px; display: grid; gap: 12px; text-align: center; }
+.taste-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 6px 0; }
+.taste-chips .chip { padding: 10px 16px; font-size: 15px; }
+.switch-row { display: flex; gap: 10px; align-items: center; margin-top: 12px; font-size: 14px; color: var(--muted, #b9b3cc); }
+.switch-row input { width: 20px; height: 20px; flex: none; }

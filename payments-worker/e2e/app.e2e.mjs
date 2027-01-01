@@ -304,8 +304,12 @@ await scenario("профиль: статистика, реферальная с�
     await page.click("#homeList .track-main");
     await page.waitForFunction(() => !document.getElementById("audioPlayer").paused, null, { timeout: 8000 });
     await go(page, "premium");
-    await page.waitForFunction(() => document.getElementById("refStats").textContent.length > 0);
-    assert.equal(await page.inputValue("#refLink"), "https://t.me/VkMuzicXbot?startapp=r777");
+    await page.waitForFunction(() => document.getElementById("refDesc").textContent.length > 0);
+    assert.equal(await page.isVisible("#refLink"), false, "ссылка-приглашение живёт только во вкладке Семья");
+    await page.click("#refGoFamily");
+    await page.waitForFunction(() => document.querySelector('.view.active')?.dataset.view === "family");
+    assert.equal(await page.inputValue("#familyLink"), "https://t.me/VkMuzicXbot?startapp=r777");
+    await go(page, "premium");
     await page.waitForFunction(() => document.querySelector("#statsGrid .stat-tile"));
     assert.match(await page.textContent("#pack7"), /15/);
     assert.match(await page.textContent("#pack90"), /749/);
@@ -726,6 +730,33 @@ await scenario("Свайп вниз не сворачивает мини-при�
     const { page } = await openApp(browser, h);
     await page.waitForSelector("#homeList .track-row");
     assert.equal(await page.evaluate(() => window.__swipesOff === true), true);
+  } finally { await h.close(); }
+});
+
+await scenario("Первый вход: выбор жанров, главная подстраивается; «Пропустить» не мучает; в «Семье» можно изменить и отключить сообщения бота", async () => {
+  const h = await startHarness({ tracks: 3 });
+  try {
+    h.db.sqlite.prepare("INSERT INTO track_tags (track_id, tag) VALUES (1, 'rock'), (2, 'jazz')").run();
+    const { page } = await openApp(browser, h, { onboarded: false });
+    await page.waitForSelector("#tasteView:not([hidden])");
+    await page.click("#tasteChips .chip >> nth=1");
+    await page.click("#tasteChips .chip >> nth=2");
+    await page.click("#tasteDone");
+    await page.waitForSelector("#tasteView", { state: "hidden" });
+    await page.waitForFunction(() => true);
+    const row = h.db.sqlite.prepare("SELECT tags, onboarded FROM user_prefs WHERE tg_user_id = '777'").get();
+    assert.equal(row.onboarded, 1);
+    assert.equal(row.tags.split(",").length, 2);
+    await go(page, "family");
+    await page.waitForFunction(() => document.getElementById("notifyToggle").checked === true);
+    await page.click("#notifyToggle");
+    await page.waitForFunction(() => true);
+    await page.waitForTimeout(300);
+    assert.equal(h.db.sqlite.prepare("SELECT notify FROM user_prefs WHERE tg_user_id = '777'").get().notify, 0);
+    await page.click("#tasteOpen");
+    await page.waitForSelector("#tasteView:not([hidden])");
+    await page.click("#tasteSkip");
+    await page.waitForSelector("#tasteView", { state: "hidden" });
   } finally { await h.close(); }
 });
 
