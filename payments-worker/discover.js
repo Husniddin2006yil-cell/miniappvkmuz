@@ -18,8 +18,8 @@ export function parseTags(text) {
 export function createDiscover({ publicTracks, TRACK_COLUMNS, getTasteTags = async () => [] }) {
   const marks = ids => ids.map(() => "?").join(",");
 
-  async function hydrate(env, origin, ids) {
-    const unique = [...new Set(ids)].slice(0, LIMIT);
+  async function hydrate(env, origin, ids, limit = LIMIT) {
+    const unique = [...new Set(ids)].slice(0, limit);
     if (!unique.length) return [];
     const rows = (await env.DB.prepare(`SELECT ${TRACK_COLUMNS} FROM tracks WHERE id IN (${marks(unique)})`).bind(...unique).all()).results || [];
     const byId = new Map(rows.map(r => [Number(r.id), r]));
@@ -134,6 +134,12 @@ export function createDiscover({ publicTracks, TRACK_COLUMNS, getTasteTags = asy
 
   async function discover(env, origin, userId, body) {
     const section = String(body.section || "");
+    if (section === "artist") {
+      const name = String(body.name || "").trim().slice(0, 80);
+      if (!name) return { tracks: [] };
+      const rows = (await env.DB.prepare("SELECT id FROM tracks WHERE performer = ? COLLATE NOCASE AND hidden = 0 ORDER BY added_at DESC, id DESC LIMIT 60").bind(name).all()).results || [];
+      return { name, tracks: await hydrate(env, origin, rows.map(r => Number(r.id)), 60) };
+    }
     if (section === "similar") return { tracks: await hydrate(env, origin, await similarIds(env, body.trackIds)) };
     if (section === "genres") return { tags: await tagList(env) };
     if (section === "tag") {

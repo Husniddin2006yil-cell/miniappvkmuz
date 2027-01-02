@@ -961,7 +961,40 @@ function shuffled(list) {
 // Волна семьи: радио не заканчивается и учится на пропусках, дослушиваниях и лайках (по исполнителям)
 // ---------------------------------------------------------------------------
 const WAVE_KEY = "vkmx.wave";
-const wave = { scores: store.get(WAVE_KEY, {}), refilling: false };
+const wave = { scores: store.get(WAVE_KEY, {}), banned: new Set(store.get("vkmx.waveBan", [])), refilling: false };
+
+// «Не нравится»: трек больше не попадает в волну, исполнитель реже
+function dislikeTrack(track) {
+    if (!track) return;
+    wave.banned.add(track.id);
+    store.set("vkmx.waveBan", [...wave.banned].slice(-300));
+    waveSignal(track, -2);
+    toast(t("wave.disliked"));
+    if (state.current?.id === track.id && state.context === "radio") nextTrack(true);
+}
+
+// Страница исполнителя: все его треки в шторке
+async function openArtist(name) {
+    const artist = String(name || "").trim();
+    if (!artist || !state.online || !tg?.initData) return;
+    const list = el("ul", "track-list");
+    const body = el("div");
+    body.append(el("div", "sheet-sub", t("artist.loading")), list);
+    openSheet({ head: sheetHead(artist, ""), body });
+    try {
+        const data = await api("/api/discover", { section: "artist", name: artist });
+        const tracks = data.tracks || [];
+        body.replaceChildren();
+        if (!tracks.length) { body.append(el("div", "sheet-sub", t("artist.empty"))); return; }
+        const play = el("button", "primary-btn small", t("artist.playAll"));
+        play.type = "button";
+        play.addEventListener("click", () => { closeSheet(); playFromList(tracks, 0, "artist"); });
+        body.append(el("div", "sheet-sub", t("artist.count", { n: tracks.length })), play, list);
+        renderTracks(list, tracks, { context: "artist" });
+    } catch (error) {
+        body.replaceChildren(el("div", "sheet-sub", error.message || t("artist.empty")));
+    }
+}
 const waveArtist = track => String(track?.performer || "").trim().toLowerCase().slice(0, 60);
 const waveScore = track => wave.scores[waveArtist(track)] || 0;
 
@@ -1006,7 +1039,7 @@ async function waveRefill() {
         batches.forEach((batch, batchIndex) => {
             const isSimilar = recent.length > 0 && batchIndex === 0;
             for (const track of batch.tracks || []) {
-                if (track.external || queued.has(track.id) || waveScore(track) <= -2) continue;
+                if (track.external || queued.has(track.id) || wave.banned.has(track.id) || waveScore(track) <= -2) continue;
                 queued.add(track.id);
                 track._waveBonus = (isSimilar ? 1.5 : 0) + (wantLang && trackLang(track) === wantLang ? 2 : 0);
                 fresh.push(track);
@@ -1660,6 +1693,8 @@ function openTrackSheet(track, options = {}) {
     }
 
     rows.push(actionRow("share", t("share.btn"), () => shareTrack(track)));
+    if (track.performer) rows.push(actionRow("note", t("artist.open"), () => openArtist(track.performer)));
+    rows.push(actionRow("trash", t("track.dislike"), () => dislikeTrack(track)));
     if (state.me?.isAdmin) {
         rows.push(actionRow("note", t("admin.tags"), () => editTrackTags(track)));
         rows.push(actionRow("edit", t("admin.track.edit"), () => adminEditTrack(track)));
@@ -2503,6 +2538,8 @@ function renderCurrentTrackInfo() {
     $("miniArtist").textContent = artist;
     $("npTitle").textContent = track.title;
     $("npArtist").textContent = artist;
+    $("npArtist").classList.toggle("is-link", Boolean(track.performer) && !track.external);
+    $("npDislike").hidden = state.context !== "radio";
     fillCover($("miniCover"), track);
 
     applyPlayerTheme(track);
@@ -3784,3 +3821,9 @@ async function boot() {
 }
 
 boot();
+
+$("npArtist").addEventListener("click", () => {
+    const track = state.current;
+    if (track?.performer && !track.external) { closeNowPlaying?.(); openArtist(track.performer); }
+});
+$("npDislike").addEventListener("click", () => dislikeTrack(state.current));

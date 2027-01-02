@@ -801,6 +801,27 @@ await scenario("Волна: быстрый пропуск снижает вес 
   } finally { await h.close(); }
 });
 
+await scenario("Исполнитель: страница по нажатию на имя в плеере; «Не нравится» в волне пропускает трек и запоминает его", async () => {
+  const h = await startHarness({ tracks: 6 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    await page.click("#radioBtn", { force: true });
+    await page.waitForSelector("#radioBtn.is-playing");
+    const cur = await page.evaluate(() => ({ id: state.current.id, performer: state.current.performer }));
+    assert.equal(await page.evaluate(() => document.getElementById("npDislike").hidden), false, "в волне кнопка есть");
+    await page.evaluate(() => document.getElementById("npArtist").click());
+    await page.waitForSelector("#sheet.open .track-row");
+    assert.ok((await page.locator("#sheet .track-row").count()) >= 1);
+    assert.match(await page.textContent("#sheetHead"), new RegExp(cur.performer.trim()));
+    await page.evaluate(() => closeSheet());
+    await page.evaluate(() => document.getElementById("npDislike").click());
+    const ban = await page.evaluate(() => JSON.parse(localStorage.getItem("vkmx.waveBan") || "[]"));
+    assert.deepEqual(ban, [cur.id]);
+    assert.notEqual(await page.evaluate(() => state.current.id), cur.id, "перешли к следующему");
+  } finally { await h.close(); }
+});
+
 await scenario("Bir oila: живой фон меняет цвет сам и не мешает кликам", async () => {
   const h = await startHarness({ tracks: 3 });
   try {
