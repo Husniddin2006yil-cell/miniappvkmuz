@@ -533,7 +533,7 @@ await scenario("Bir oila: бренд, радио одной кнопкой иг�
     await page.click("#radioBtn", { force: true });
     await page.waitForFunction(() => !document.getElementById("audioPlayer").paused);
     await page.waitForSelector("#radioBtn.is-playing");
-    assert.match(await page.textContent("#radioHint"), /Играет радио семьи/);
+    assert.match(await page.textContent("#radioHint"), /Играет волна семьи/);
     await shot(page, "28b-orb-playing");
     await page.click("#radioBtn", { force: true });
     await page.waitForFunction(() => document.getElementById("audioPlayer").paused);
@@ -775,6 +775,29 @@ await scenario("На главный экран: предложение толь�
     await page.reload();
     await page.waitForTimeout(6600);
     assert.equal(await page.isVisible("#a2hsBar"), false, "повторно раньше чем через 14 дней не показываем");
+  } finally { await h.close(); }
+});
+
+await scenario("Волна: быстрый пропуск снижает вес исполнителя, дослушивание и лайк повышают; очередь не заканчивается", async () => {
+  const h = await startHarness({ tracks: 6 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    await page.click("#radioBtn", { force: true });
+    await page.waitForSelector("#radioBtn.is-playing");
+    const first = await page.evaluate(() => state.current.performer.trim().toLowerCase());
+    await page.evaluate(() => nextTrack(false));
+    const scores = await page.evaluate(() => JSON.parse(localStorage.getItem("vkmx.wave") || "{}"));
+    assert.equal(scores[first], -1, "быстрый пропуск = -1");
+    const langs = await page.evaluate(() => [
+      { title: "Sevgi qo'shig'i", performer: "Ozoda" }, { title: "Юрак", performer: "Ўзбек" },
+      { title: "Дорога", performer: "Ёлка" }, { title: "Blinding Lights", performer: "The Weeknd" }, { title: "123", performer: "" }
+    ].map(trackLang));
+    assert.deepEqual(langs, ["uz", "uz", "ru", "en", ""]);
+    // очередь волны не заканчивается: с конца возвращаемся к началу
+    await page.evaluate(() => { state.queueIndex = state.queue.length - 1; });
+    await page.evaluate(() => nextTrack(false));
+    assert.equal(await page.evaluate(() => state.queueIndex), 0);
   } finally { await h.close(); }
 });
 

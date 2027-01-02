@@ -1548,7 +1548,7 @@ async function handleMiniAppApi(request, env, url) {
       return reply({ ...result, bonusUntil: await G.bonusUntil(env, auth.userId) });
     }
     case "/api/admin/trends": G.requireAdmin(env, auth.userId, lang); return reply(await adminTrends(env));
-    case "/api/ads/status": return reply(await G.adsStatus(env, auth.userId));
+    case "/api/ads/status": await G.settleLateViews(env, auth.userId); return reply(await G.adsStatus(env, auth.userId));
     case "/api/ads/start": return reply(await G.adsStart(env, auth.userId, lang));
     case "/api/ads/complete": return reply(await G.adsComplete(env, auth.userId, body.viewId, lang));
     case "/api/ads/feed": {

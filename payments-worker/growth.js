@@ -202,6 +202,7 @@ export function createGrowth(deps) {
 
   async function adsStart(env, userId, lang) {
     if (!adsEnabled(env)) throw new UserError(tr(lang, "api.ads_off"), 409, "ads_off");
+    await settleLateViews(env, userId);
     const day = today();
     const stats = await adsStatus(env, userId);
     if (stats.rewardedToday || stats.done >= AD_GOAL) throw new UserError(tr(lang, "api.ads_limit"), 429, "ads_limit");
@@ -224,14 +225,30 @@ export function createGrowth(deps) {
     if (nowSec() - Number(view.started_at) < adMinSeconds(env)) throw new UserError(tr(lang, "api.ads_wait"), 400, "ads_too_fast");
     // Если настроен секрет, засчитываем только после серверного уведомления от провайдера рекламы.
     if (adSecret(env) && !view.callback_at) return { ...(await adsStatus(env, userId)), counted: false, pending: true };
-    const claim = await env.DB.prepare("UPDATE ad_views SET status = 'confirmed', confirmed_at = ? WHERE id = ? AND status = 'started'").bind(nowSec(), viewId).run();
-    if (Number(claim?.meta?.changes || 0) !== 1) return { ...(await adsStatus(env, userId)), counted: false };
-    let status = await adsStatus(env, userId);
+    const counted = await confirmView(env, userId, view);
+    return { ...(await adsStatus(env, userId)), counted };
+  }
+
+  async function confirmView(env, userId, view) {
+    const claim = await env.DB.prepare("UPDATE ad_views SET status = 'confirmed', confirmed_at = ? WHERE id = ? AND status = 'started'").bind(nowSec(), view.id).run();
+    if (Number(claim?.meta?.changes || 0) !== 1) return false;
+    const status = await adsStatus(env, userId);
     if (status.done >= AD_GOAL && Number(view.day) === today()) {
       await grantPremiumDays(env, userId, AD_REWARD_DAYS, "ads", `${userId}:${view.day}`, { capDays: adCapDays(env) });
-      status = await adsStatus(env, userId);
     }
-    return { ...status, counted: true };
+    return true;
+  }
+
+  // Уведомление от провайдера могло прийти позже, чем приложение перестало ждать: засчитываем такие просмотры при следующем обращении.
+  async function settleLateViews(env, userId) {
+    if (!adsEnabled(env)) return;
+    const late = (await env.DB.prepare(
+      "SELECT id, day, started_at FROM ad_views WHERE tg_user_id = ? AND status = 'started' AND callback_at IS NOT NULL AND started_at > ? ORDER BY id"
+    ).bind(userId, nowSec() - 3600).all()).results || [];
+    for (const view of late) {
+      if (nowSec() - Number(view.started_at) < adMinSeconds(env)) continue;
+      await confirmView(env, userId, view);
+    }
   }
 
   const markCallback = async (env, userId, impId) => {
@@ -463,7 +480,7 @@ export function createGrowth(deps) {
   return {
     touchUser, bonusUntil, grantPremiumDays, attachReferral, qualifyReferral, rewardInviter, referralInfo,
     recordListenStart, addListenSeconds, userStats,
-    adsStatus, adsStart, adsComplete, adsProviderCallback, cleanAdsCallback, firstPurchaseOffer, adsFeed, adsEvent,
+    adsStatus, settleLateViews, adsStart, adsComplete, adsProviderCallback, cleanAdsCallback, firstPurchaseOffer, adsFeed, adsEvent,
     requireAdmin, adminStats, adminPremiumList, adminAds,
     createPackInvoice, isPackPayload, answerPackPreCheckout, recordPackPayment,
   };
