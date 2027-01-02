@@ -109,8 +109,32 @@ export function createDiscover({ publicTracks, TRACK_COLUMNS, getTasteTags = asy
     return rows.filter(r => TAGS.includes(r.tag)).map(r => ({ tag: r.tag, count: Number(r.n) }));
   }
 
+  // «Похожие»: по тегам и исполнителям последних прослушанных треков (для «Волны»).
+  async function similarIds(env, rawIds) {
+    const seeds = [...new Set((Array.isArray(rawIds) ? rawIds : []).map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, 5);
+    if (!seeds.length) return [];
+    const tags = ((await env.DB.prepare(`SELECT DISTINCT tag FROM track_tags WHERE track_id IN (${marks(seeds)})`).bind(...seeds).all()).results || []).map(r => r.tag);
+    const performers = ((await env.DB.prepare(`SELECT DISTINCT performer FROM tracks WHERE id IN (${marks(seeds)}) AND performer <> ''`).bind(...seeds).all()).results || []).map(r => r.performer);
+    const score = new Map();
+    const add = (id, value) => score.set(id, (score.get(id) || 0) + value);
+    if (tags.length) {
+      const rows = (await env.DB.prepare(
+        `SELECT track_id AS id, COUNT(*) AS n FROM track_tags WHERE tag IN (${marks(tags)}) AND track_id NOT IN (${marks(seeds)}) AND track_id IN (SELECT id FROM tracks WHERE hidden = 0) GROUP BY track_id ORDER BY n DESC, track_id DESC LIMIT 100`
+      ).bind(...tags, ...seeds).all()).results || [];
+      for (const r of rows) add(Number(r.id), Number(r.n));
+    }
+    if (performers.length) {
+      const rows = (await env.DB.prepare(
+        `SELECT id FROM tracks WHERE performer IN (${marks(performers)}) AND id NOT IN (${marks(seeds)}) AND hidden = 0 LIMIT 50`
+      ).bind(...performers, ...seeds).all()).results || [];
+      for (const r of rows) add(Number(r.id), 2);
+    }
+    return [...score.entries()].sort((a, b) => (b[1] - a[1]) + (Math.random() - 0.5)).slice(0, LIMIT).map(([id]) => id);
+  }
+
   async function discover(env, origin, userId, body) {
     const section = String(body.section || "");
+    if (section === "similar") return { tracks: await hydrate(env, origin, await similarIds(env, body.trackIds)) };
     if (section === "genres") return { tags: await tagList(env) };
     if (section === "tag") {
       const tag = String(body.tag || "");

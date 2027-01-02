@@ -334,6 +334,20 @@ it("CleanAds: награда только после подписанного у
   assert.equal((await worker.fetch(cbUrl({ imp_id: "x", user_id: "1001", ts, sig: await sign("anything", "x", "1001", ts) }), noSecret)).status, 403);
 });
 
+it("CleanAds: уведомление пришло ПОСЛЕ того, как приложение перестало ждать — просмотр засчитывается при следующем обращении", async t => {
+  const { env } = setup(t);
+  const e = { ...env, CLEANADS_PLACEMENT_ID: "pl_test", CLEANADS_CALLBACK_SECRET: "cb-secret", ADS_MIN_SECONDS: "0" };
+  const ts = Math.floor(Date.now() / 1000);
+  const v = await api(e, "/api/ads/start", ALICE);
+  assert.equal((await api(e, "/api/ads/complete", ALICE, { viewId: v.body.viewId })).body.pending, true);
+  const res = await worker.fetch(cbUrl({ imp_id: "late-1", placement_id: "pl_test", user_id: "1001", ts, sig: await sign("cb-secret", "late-1", "1001", ts) }), e);
+  assert.equal(res.status, 200);
+  // приложение снова спрашивает статус → просмотр уже учтён, счётчик растёт
+  assert.equal((await api(e, "/api/ads/status", ALICE)).body.done, 1);
+  // повторный вызов не удваивает
+  assert.equal((await api(e, "/api/ads/status", ALICE)).body.done, 1);
+});
+
 it("Premium (Stars или бонусные дни) скрывает всю рекламу; после окончания срока — обычный режим", async t => {
   const { env, db } = setup(t, { CLEANADS_BANNER_PLACEMENT_ID: "pl_b" });
   db.sqlite.prepare("INSERT INTO ads (kind, title, media_url, link_url, active, created_at) VALUES ('image','A','https://x.test/a.png','',1,1)").run();

@@ -957,6 +957,70 @@ function shuffled(list) {
     return copy;
 }
 
+// ---------------------------------------------------------------------------
+// Волна семьи: радио не заканчивается и учится на пропусках, дослушиваниях и лайках (по исполнителям)
+// ---------------------------------------------------------------------------
+const WAVE_KEY = "vkmx.wave";
+const wave = { scores: store.get(WAVE_KEY, {}), refilling: false };
+const waveArtist = track => String(track?.performer || "").trim().toLowerCase().slice(0, 60);
+const waveScore = track => wave.scores[waveArtist(track)] || 0;
+
+function waveSignal(track, delta) {
+    const key = waveArtist(track);
+    if (!key) return;
+    wave.scores[key] = Math.max(-3, Math.min(3, (wave.scores[key] || 0) + delta));
+    const keys = Object.keys(wave.scores);
+    if (keys.length > 200) delete wave.scores[keys[0]];
+    store.set(WAVE_KEY, wave.scores);
+}
+
+// Грубое определение языка по названию и исполнителю: uz (узбекский), ru, en. Пусто, если не понять.
+function trackLang(track) {
+    const text = `${track?.title || ""} ${track?.performer || ""}`.toLowerCase();
+    if (/[ўқғҳ]/.test(text)) return "uz";
+    if (/[а-яё]/.test(text)) return "ru";
+    if (/[a-z]/.test(text)) {
+        if (/[og][’'`ʻʼ‘]/.test(text) || /\b(sevgi|qalb|yurak|jon|dunyo|bola|ona|oshiq|mening|sening|sensiz|menga|senga|yor|ishq|kuy|yaxshi|baxt|onam|qo.shiq|ko.z)\w*/.test(text)) return "uz";
+        return "en";
+    }
+    return "";
+}
+
+async function waveRefill() {
+    if (wave.refilling || !tg?.initData || !state.online) return;
+    wave.refilling = true;
+    try {
+        const taste = (tasteState.tags || []).slice().sort(() => Math.random() - 0.5).slice(0, 2);
+        // последние прослушанные: по ним ищем похожие; язык берём по большинству
+        const recent = state.queue.slice(Math.max(0, state.queueIndex - 3), state.queueIndex + 1).filter(x => x && !x.external);
+        const langs = recent.map(trackLang).filter(Boolean);
+        const lang = ["uz", "ru", "en"].map(code => [code, langs.filter(x => x === code).length]).sort((a, b) => b[1] - a[1])[0];
+        const wantLang = lang && lang[1] >= 2 ? lang[0] : "";
+        const calls = [
+            ...(recent.length ? [{ section: "similar", trackIds: recent.map(x => x.id) }] : []),
+            { section: "forYou" }, { section: "top" }, ...taste.map(tag => ({ section: "tag", tag }))
+        ];
+        const batches = await Promise.all(calls.map(body => api("/api/discover", body).catch(() => ({ tracks: [] }))));
+        const queued = new Set(state.queue.map(x => x.id));
+        const fresh = [];
+        batches.forEach((batch, batchIndex) => {
+            const isSimilar = recent.length > 0 && batchIndex === 0;
+            for (const track of batch.tracks || []) {
+                if (track.external || queued.has(track.id) || waveScore(track) <= -2) continue;
+                queued.add(track.id);
+                track._waveBonus = (isSimilar ? 1.5 : 0) + (wantLang && trackLang(track) === wantLang ? 2 : 0);
+                fresh.push(track);
+            }
+        });
+        // похожие по тегам, того же языка и любимые исполнители выше, но порядок остаётся живым
+        const rank = track => waveScore(track) + (track._waveBonus || 0);
+        fresh.sort((a, b) => (rank(b) - rank(a)) + (Math.random() - 0.5) * 2);
+        if (state.context === "radio") state.queue.push(...fresh.slice(0, 20));
+    } catch { /* не критично */ } finally {
+        wave.refilling = false;
+    }
+}
+
 async function startRadio(section = "forYou", tag = "") {
     const button = $("radioBtn");
     const hint = $("radioHint");
@@ -1646,6 +1710,7 @@ async function toggleFavorite(track) {
     haptic();
     try {
         await api("/api/favorites", { action: wasFav ? "remove" : "add", trackId: track.id });
+        if (!wasFav) waveSignal(track, 1.5);
         toast(t(wasFav ? "fav.removed" : "fav.added"));
         if (state.me?.usage) {
             state.me.usage.favorites = Math.max(0, (state.me.usage.favorites || 0) + (wasFav ? -1 : 1));
@@ -2226,6 +2291,7 @@ audio.addEventListener("pause", () => {
     saveResume();
 });
 audio.addEventListener("ended", () => {
+    if (state.context === "radio" && state.current) waveSignal(state.current, 0.5);
     if (sleepOnEnded()) return;
     if (state.repeat === "one") {
         audio.currentTime = 0;
@@ -2316,10 +2382,14 @@ function randomIndex(length, exclude) {
 
 function nextTrack(auto = false) {
     if (!state.queue.length) return;
+    const radio = state.context === "radio";
+    // Быстрый пропуск в волне — сигнал «не нравится этот исполнитель»
+    if (radio && !auto && state.current && audio.currentTime < 20) waveSignal(state.current, -1);
+    if (radio && state.queue.length - state.queueIndex <= 5) waveRefill();
     let index = state.queueIndex + 1;
     if (state.shuffle) index = randomIndex(state.queue.length, state.queueIndex);
     if (index >= state.queue.length) {
-        if (state.repeat === "all" || !auto) index = 0;
+        if (state.repeat === "all" || !auto || radio) index = 0;
         else {
             audio.pause();
             audio.currentTime = 0;
@@ -3350,7 +3420,7 @@ async function watchRewardedAd() {
         const started = await api("/api/ads/start");
         await adController.show();
         let result = await api("/api/ads/complete", { viewId: started.viewId });
-        for (let attempt = 0; result.pending && attempt < 6; attempt++) {
+        for (let attempt = 0; result.pending && attempt < 10; attempt++) {
             $("adsCount").textContent = t("ads.pending");
             await new Promise(resolve => setTimeout(resolve, 1500));
             result = await api("/api/ads/complete", { viewId: started.viewId });
