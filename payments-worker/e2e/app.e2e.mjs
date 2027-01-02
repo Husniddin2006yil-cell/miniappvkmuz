@@ -760,6 +760,24 @@ await scenario("Первый вход: выбор жанров, главная �
   } finally { await h.close(); }
 });
 
+await scenario("На главный экран: предложение только после 3-го дня визитов, закрывается и не повторяется", async () => {
+  const h = await startHarness({ tracks: 3 });
+  try {
+    const { page } = await openApp(browser, h);
+    await page.waitForSelector("#homeList .track-row");
+    await page.waitForTimeout(6600);
+    assert.equal(await page.isVisible("#a2hsBar"), false, "в первый день не показываем");
+    await page.evaluate(() => localStorage.setItem("vkmx.visitDays", JSON.stringify(["2026-12-01", "2026-12-02"])));
+    await page.reload();
+    await page.waitForSelector("#a2hsBar:not([hidden])", { timeout: 10000 });
+    await page.click("#a2hsAdd");
+    assert.equal(await page.evaluate(() => window.__a2hsAdded === true), true);
+    await page.reload();
+    await page.waitForTimeout(6600);
+    assert.equal(await page.isVisible("#a2hsBar"), false, "повторно раньше чем через 14 дней не показываем");
+  } finally { await h.close(); }
+});
+
 await scenario("Bir oila: живой фон меняет цвет сам и не мешает кликам", async () => {
   const h = await startHarness({ tracks: 3 });
   try {
