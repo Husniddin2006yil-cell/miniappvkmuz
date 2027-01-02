@@ -506,6 +506,30 @@ $("notifyToggle").addEventListener("change", async event => {
     try { tasteState = await api("/api/prefs", { set: true, notify }); } catch { event.target.checked = !notify; }
 });
 
+// «На главный экран»: предлагаем после 3-го дня визитов, не чаще раза в 14 дней и не больше двух раз.
+function maybeOfferHomeScreen() {
+    if (!tg?.checkHomeScreenStatus || !tg?.addToHomeScreen) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const days = store.get("vkmx.visitDays", []);
+    if (!days.includes(today)) { days.push(today); store.set("vkmx.visitDays", days.slice(-10)); }
+    const asked = store.get("vkmx.a2hs", { count: 0, last: 0 });
+    if (days.length < 3 || asked.count >= 2 || Date.now() - asked.last < 14 * 86400000) return;
+    try {
+        tg.checkHomeScreenStatus(status => {
+            if (status !== "missed") return;
+            setTimeout(() => {
+                if ($("tasteView").hidden === false) return;
+                $("a2hsBar").hidden = false;
+                store.set("vkmx.a2hs", { count: asked.count + 1, last: Date.now() });
+                track("a2hs_shown");
+            }, 6000);
+        });
+    } catch { /* не поддерживается */ }
+}
+
+$("a2hsAdd").addEventListener("click", () => { track("a2hs_click"); $("a2hsBar").hidden = true; try { tg.addToHomeScreen(); } catch { /* не поддерживается */ } });
+$("a2hsClose").addEventListener("click", () => { $("a2hsBar").hidden = true; });
+
 async function maybeOnboard() {
     const prefs = await loadPrefs();
     if (prefs.onboarded) return;
@@ -513,6 +537,12 @@ async function maybeOnboard() {
     const intro = $("nyIntro");
     for (let i = 0; i < 60 && intro && !intro.hidden; i++) await new Promise(r => setTimeout(r, 500));
     openTaste();
+}
+
+// вызывается после загрузки: сначала онбординг, потом, если он уже пройден, предложение для главного экрана
+async function afterLoadPrompts() {
+    await maybeOnboard();
+    if (tasteState.onboarded) maybeOfferHomeScreen();
 }
 
 function showView(name) {
@@ -3680,7 +3710,7 @@ async function boot() {
     loadHome();
     loadAdBanner();
     openStartParam();
-    maybeOnboard();
+    afterLoadPrompts();
 }
 
 boot();

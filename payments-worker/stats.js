@@ -2,7 +2,7 @@
 const DAY = 86_400;
 export const STREAK_DAYS = 7;
 export const STREAK_REWARD_DAYS = 2;
-const EVENTS = new Set(["premium_view", "premium_sheet", "premium_plan_click", "invite_share", "family_view", "search_miss", "year_open", "client_error", "onboard_done", "onboard_skip"]);
+const EVENTS = new Set(["premium_view", "premium_sheet", "premium_plan_click", "invite_share", "family_view", "search_miss", "year_open", "client_error", "onboard_done", "onboard_skip", "a2hs_shown", "a2hs_click"]);
 
 export const dayNumber = (seconds = Math.floor(Date.now() / 1000)) => Math.floor(seconds / DAY);
 

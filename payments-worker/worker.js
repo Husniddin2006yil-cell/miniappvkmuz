@@ -703,9 +703,23 @@ function trackFromMessage(message) {
   };
 }
 
+async function findTwinTrack(env, track) {
+  const title = normalizeText(track.title);
+  const performer = normalizeText(track.performer);
+  if (!title || !performer || !track.duration) return null;
+  const rows = (await env.DB.prepare(
+    "SELECT id, title, performer FROM tracks WHERE duration BETWEEN ? AND ? AND search_text LIKE ? ESCAPE '\\' LIMIT 20"
+  ).bind(track.duration - 3, track.duration + 3, `%${title.replace(/[\\%_]/g, "\\$&")}%`).all()).results || [];
+  const twin = rows.find(row => normalizeText(row.title) === title && normalizeText(row.performer) === performer);
+  return twin ? Number(twin.id) : null;
+}
+
 async function indexTrack(env, message) {
   const track = trackFromMessage(message);
   if (!track) return { track: null, created: false };
+  // Тот же трек, перезалитый другим файлом (другой file_unique_id): совпали название, исполнитель и длительность ±3 с.
+  const twin = await findTwinTrack(env, track);
+  if (twin) return { track: { ...track, id: twin }, created: false, duplicate: true };
   const result = await env.DB.prepare(
     "INSERT OR IGNORE INTO tracks (file_unique_id, file_id, title, performer, duration, file_size, mime_type, search_text, channel_id, message_id, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ).bind(track.fileUniqueId, track.fileId, track.title, track.performer, track.duration, track.fileSize, track.mimeType, track.searchText, track.channelId, track.messageId, Math.floor(Date.now() / 1000)).run();
